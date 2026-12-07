@@ -128,6 +128,9 @@ const MERGE_STRATEGY: Readonly<Record<MergeWay, string>> = {
 /** The pages of build statuses read on one version: Data Center keeps the newest 100. */
 const STATUS_PAGES = 5;
 
+/** The pages of branches named like the one read: past them it is unread, never missing. */
+const MAX_BRANCH_PAGES = 10;
+
 export class DataCenterForge implements Forge {
   readonly kind = "bitbucket" as const;
   readonly host: string;
@@ -363,13 +366,27 @@ export class DataCenterForge implements Forge {
   }
 
   private async headOf(repositoryPath: string, branch: string): Promise<string> {
-    const listed = await this.read<{ values?: RefJson[] } | null>(
-      `${repositoryPath}/branches?filterText=${encodeURIComponent(branch)}&boostMatches=true&limit=25`,
-    );
-    const values = listed?.values;
-    // A list Data Center did not give leaves the branch unread, never missing.
-    if (!Array.isArray(values)) throw unreadableError(this.place, "its branches");
-    const found = values.find((ref) => ref.id === `refs/heads/${branch}`);
+    let listed: { values: RefJson[]; complete: boolean };
+    try {
+      listed = await this.client.list<RefJson>(
+        `${repositoryPath}/branches?filterText=${encodeURIComponent(branch)}&boostMatches=true`,
+        MAX_BRANCH_PAGES,
+      );
+    } catch (caught) {
+      // The list's 404 is the repository's, never the branch's: the branch is unread.
+      if (!(caught instanceof ForgeError && caught.failure === "not-found")) throw caught;
+      throw new ForgeError(
+        "refused",
+        `${caught.message} The branch list was not read, so whether the branch is pushed is not known.`,
+      );
+    }
+    const found = listed.values.find((ref) => ref.id === `refs/heads/${branch}`);
+    // Only a list read to its last page says the branch is not there.
+    if (!found && !listed.complete)
+      throw new ForgeError(
+        "refused",
+        `${this.place} lists more branches named like ${branch} than the app reads, so whether it is pushed is not known.`,
+      );
     if (!found)
       throw new ForgeError(
         "not-found",

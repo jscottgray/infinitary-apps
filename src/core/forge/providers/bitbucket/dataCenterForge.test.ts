@@ -362,15 +362,72 @@ describe("Bitbucket Data Center pull requests", () => {
     expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 
-  // Only a branch list without the branch says it is not there; an answer that lists nothing leaves it unread.
+  const branchPage = (start: number) =>
+    `GET ${REPO}/branches?filterText=inf%2Fexport&boostMatches=true&start=${start}&limit=100`;
+  const branchRef = (name: string, latestCommit: string) => ({
+    id: `refs/heads/${name}`,
+    displayId: name,
+    type: "BRANCH",
+    latestCommit,
+  });
+  const otherBranch = branchRef("inf/export-old", MOVED);
+  const noRepository = () =>
+    Response.json(
+      {
+        errors: [
+          {
+            message: "Repository PRJ/app does not exist.",
+            exceptionName: "com.atlassian.bitbucket.repository.NoSuchRepositoryException",
+          },
+        ],
+      },
+      { status: 404 },
+    );
+
+  // Only the branch list's last page without the branch says it is not there.
   it.each([
-    { reading: "a list without it", list: { values: [], isLastPage: true }, failure: "not-found" },
-    { reading: "no list", list: {}, failure: "transient" },
+    {
+      reading: "a last page without it",
+      pages: [() => Response.json({ values: [otherBranch], isLastPage: true })],
+      failure: "not-found",
+    },
+    { reading: "no list", pages: [() => Response.json({})], failure: "transient" },
+    {
+      reading: "a branch with no commit",
+      pages: [() => Response.json({ values: [branchRef("inf/export", "")], isLastPage: true })],
+      failure: "refused",
+    },
+    {
+      reading: "more pages than the app reads",
+      pages: Array.from(
+        { length: 10 },
+        (_, index) => () =>
+          Response.json({
+            values: [otherBranch],
+            isLastPage: false,
+            nextPageStart: (index + 1) * 100,
+          }),
+      ),
+      failure: "refused",
+    },
+    { reading: "a 404 for its branch list", pages: [noRepository], failure: "refused" },
   ])("reads a branch answering $reading as $failure", async (read) => {
-    const { fetcher } = server({ [`GET ${REPO}/branches`]: () => Response.json(read.list) });
+    const { fetcher } = server(
+      Object.fromEntries(read.pages.map((page, index) => [branchPage(index * 100), page])),
+    );
     await expect(forgeWith(fetcher).branchHead("inf/export")).rejects.toMatchObject({
       failure: read.failure,
     });
+  });
+
+  it("reads a branch its list names on a later page", async () => {
+    const { fetcher } = server({
+      [branchPage(0)]: () =>
+        Response.json({ values: [otherBranch], isLastPage: false, nextPageStart: 100 }),
+      [branchPage(100)]: () =>
+        Response.json({ values: [branchRef("inf/export", HEAD)], isLastPage: true }),
+    });
+    await expect(forgeWith(fetcher).branchHead("inf/export")).resolves.toBe(HEAD);
   });
 
   it("reads the server's refusal of an older version as nothing merged", async () => {

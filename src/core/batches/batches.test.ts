@@ -741,9 +741,14 @@ describe("merging a batch of several", () => {
     };
     const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
     await home.pass();
+    let readAgain = false;
+    home.host.duringBranchRead = () => {
+      readAgain = true;
+    };
     await home.pass();
     const said = warned.mock.calls.map(([words]) => String(words));
     warned.mockRestore();
+    expect(readAgain).toBe(true);
     expect(home.heard.pushes).toHaveLength(pushes);
     expect(home.open().head).toBe(pushed);
     expect(said).toContainEqual(
