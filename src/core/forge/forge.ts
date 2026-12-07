@@ -94,6 +94,8 @@ export type ForgeCheck = {
   finishedAt?: number;
   run?: number;
   workflow?: number;
+  /** GitHub App that reported this check, when the host identifies it. */
+  appId?: number;
   event?: string;
   status?: string;
   conclusion?: string | null;
@@ -243,6 +245,10 @@ export type ForgeRuleset = {
   rules: string[];
   /** The merge methods its pull request rule allows, when it names any. */
   mergeMethods?: string[];
+  mergeMethodsUnreadable?: true;
+  /** The check contexts a branch rule requires on the change's head. */
+  requiredChecks?: { context: string; appId?: number }[];
+  requiredChecksUnreadable?: true;
 };
 
 /**
@@ -554,10 +560,10 @@ export interface Forge {
    */
   inHostQueue?(number: number): Promise<boolean>;
   /**
-   * The merges the project allows, from its own settings and its default
-   * branch's rules, as the host answers them now.
+   * The merges the project allows under the change's target rules, or its
+   * default branch's rules when choosing a batch merge.
    */
-  mergeWays?(): Promise<MergeWays>;
+  mergeWays?(change?: ForgeChange): Promise<MergeWays>;
   /**
    * What the project still carries of the team queue the app once shipped,
    * read on its default branch (docs/forge.md, "A project that still

@@ -2,7 +2,7 @@ import type { MergeWay, MergeWays } from "@shared/batches";
 import { type Forge, type ForgeChange, ForgeError, type ForgeRuleset } from "./forge";
 
 /**
- * The merges a project allows once its default branch's rules are counted
+ * The merges a project allows once the selected branch's rules are counted
  * (docs/forge.md, "Batches of your own"): a rule set that lists merge
  * methods allows only those, and a linear history refuses a merge commit.
  * Read from the host's own answers; nothing is assumed allowed.
@@ -36,7 +36,7 @@ export async function wayToSend(
   change: ForgeChange,
 ): Promise<MergeWay | undefined> {
   if (!forge.mergeWays) return undefined;
-  const way = changeMergeWay(await forge.mergeWays());
+  const way = changeMergeWay(await forge.mergeWays(change));
   if (way) return way;
   throw new ForgeError(
     "refused",
