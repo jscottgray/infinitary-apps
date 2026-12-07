@@ -18,6 +18,7 @@ function setup(
   rulesStatus = 200,
   target = "release/ios-1.8.1",
   mergeableState = "clean",
+  omitMethods = false,
 ) {
   const calls: Call[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
@@ -40,10 +41,14 @@ function setup(
         mergeable: true,
         mergeable_state: mergeableState,
       });
-    if (path === "/repos/acme/meter/rules/branches/main")
+    if (path === "/repos/acme/meter/rules/branches/main") {
+      if (rulesStatus !== 200)
+        return Response.json({ message: "No rules" }, { status: rulesStatus });
       return Response.json([
         { type: "merge_queue", ruleset_id: 1, parameters: { merge_method: "SQUASH" } },
+        ...(omitMethods ? [{ type: "pull_request", ruleset_id: 1 }] : []),
       ]);
+    }
     if (path === "/repos/acme/meter/rules/branches/release/ios-1.8.1") {
       if (rulesStatus !== 200)
         return Response.json({ message: "Forbidden" }, { status: rulesStatus });
@@ -122,6 +127,14 @@ describe("a pull request's target merge rules", () => {
       merge_method: "squash",
     });
   });
+  it.each(["unstable", "has_hooks"])("accepts GitHub's mergeable %s readiness", async (state) => {
+    const { calls, send } = setup("success", 200, "release/ios-1.8.1", state);
+    await send();
+    expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+      sha: head,
+      merge_method: "rebase",
+    });
+  });
   it("sends nothing when GitHub says the release target is blocked", async () => {
     const { calls, send } = setup("success", 200, "release/ios-1.8.1", "blocked");
     await expect(send()).rejects.toMatchObject({ failure: "refused" });
@@ -132,9 +145,33 @@ describe("a pull request's target merge rules", () => {
     await expect(send()).rejects.toMatchObject({ failure: "refused" });
     expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
   });
+  it("keeps the default branch route when a pull request rule omits methods", async () => {
+    const { calls, send } = setup("success", 200, "main", "clean", true);
+    await send({ ...release, base: "main" });
+    expect(calls.find((call) => call.method === "PUT")?.body).toMatchObject({
+      sha: head,
+      merge_method: "squash",
+    });
+  });
+  it.each([403, 404])("preserves the default branch route when rules answer %s", async (status) => {
+    const { calls, send } = setup("success", status, "main");
+    await send({ ...release, base: "main" });
+    expect(calls.find((call) => call.method === "PUT")?.body).toMatchObject({
+      sha: head,
+      merge_method: "squash",
+    });
+  });
+  it("treats a missing rules endpoint on another target as no rules", async () => {
+    const { calls, send } = setup("success", 404);
+    await send();
+    expect(calls.find((call) => call.method === "PUT")?.body).toMatchObject({
+      sha: head,
+      merge_method: "squash",
+    });
+  });
   it("sends nothing when target rules cannot be read", async () => {
     const { calls, send } = setup("success", 403);
-    await expect(send()).rejects.toThrow();
+    await expect(send()).rejects.toMatchObject({ failure: "permission" });
     expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
   });
 });

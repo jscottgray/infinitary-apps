@@ -1226,22 +1226,12 @@ export class GitHubForge implements Forge {
       );
     const branch = change?.base ?? repo.default_branch;
     if (change) {
-      const current = (await this.request(
-        "GET",
-        `${this.repoPath()}/pulls/${numbered(change)}`,
-      )) as {
-        state?: string;
-        base?: { ref?: string };
-        head?: { sha?: string };
-        mergeable?: boolean | null;
-        mergeable_state?: string;
-      };
+      const current = await this.pull(numbered(change));
       if (
         current.state !== "open" ||
-        current.base?.ref !== branch ||
-        current.head?.sha !== change.headSha ||
-        (branch !== repo.default_branch &&
-          (current.mergeable !== true || current.mergeable_state !== "clean"))
+        current.base !== branch ||
+        current.headSha !== change.headSha ||
+        (branch !== repo.default_branch && current.readiness !== "clean")
       )
         throw new ForgeError(
           "refused",
@@ -1249,17 +1239,18 @@ export class GitHubForge implements Forge {
           true,
         );
     }
+    // A project with no rules, or a plan without them, answers none.
     const rules = await this.branchRules(branch).catch((caught: unknown) => {
       if (
-        !change &&
         caught instanceof ForgeError &&
-        (caught.failure === "permission" || caught.failure === "not-found")
+        (caught.failure === "not-found" ||
+          (caught.failure === "permission" && branch === repo.default_branch))
       )
         return [] as ForgeRuleset[];
       throw caught;
     });
     if (change) {
-      if (rules.some((rule) => rule.mergeMethodsUnreadable))
+      if (branch !== repo.default_branch && rules.some((rule) => rule.mergeMethodsUnreadable))
         throw new ForgeError(
           "refused",
           `${this.place} did not name every allowed merge method on this branch, so nothing was sent.`,

@@ -588,6 +588,8 @@ export class MergeReviews {
       url: null,
       branch: pull.branch ?? review.branch,
       headSha: pull.headSha,
+      base: pull.base,
+      headRepo: pull.headRepo ?? review.headRepo,
       title: pull.title ?? review.title,
       body: "",
     };
@@ -706,6 +708,7 @@ export class MergeReviews {
       url: null,
       branch: pull.branch ?? review.branch,
       headSha: pull.headSha,
+      base: pull.base,
       headRepo: pull.headRepo ?? review.headRepo,
       title: pull.title ?? review.title,
       body: "",
@@ -914,6 +917,8 @@ export class MergeReviews {
       url: null,
       branch: pull.branch ?? review.branch,
       headSha: pull.headSha,
+      base: pull.base,
+      headRepo: pull.headRepo ?? review.headRepo,
       title: pull.title ?? review.title,
       body: "",
     };
