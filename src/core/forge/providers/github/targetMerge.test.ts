@@ -17,7 +17,7 @@ function setup(
   check: "success" | "failure" | "pending" | "missing" | "wrong-app",
   rulesStatus = 200,
   target = "release/ios-1.8.1",
-  mergeableState = "clean",
+  mergeableState = check === "success" ? "clean" : "blocked",
   omitMethods = false,
 ) {
   const calls: Call[] = [];
@@ -69,24 +69,6 @@ function setup(
     }
     if (path.startsWith("/repos/acme/meter/rulesets/"))
       return Response.json({ name: "Protect branch", current_user_can_bypass: "never" });
-    if (path === `/repos/acme/meter/commits/${head}/check-runs`)
-      return Response.json({
-        check_runs:
-          check === "missing"
-            ? []
-            : [
-                {
-                  name: "Release Provenance",
-                  status: check === "pending" ? "in_progress" : "completed",
-                  conclusion:
-                    check === "pending" ? null : check === "wrong-app" ? "success" : check,
-                  app: { id: check === "wrong-app" ? 23 : 15368 },
-                },
-              ],
-      });
-    if (path === `/repos/acme/meter/commits/${head}/status`) return Response.json({ statuses: [] });
-    if (path === "/repos/acme/meter/actions/runs")
-      return Response.json({ total_count: 0, workflow_runs: [] });
     if (method === "PUT" && path === "/repos/acme/meter/pulls/31/merge-async")
       return Response.json({
         status: "merged",

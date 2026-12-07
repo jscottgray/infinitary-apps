@@ -1000,9 +1000,10 @@ Both sit inside the story's markers, so the squash summary never carries them.
 The active naming runbook owns its wording; fork merging adds no conventional-title requirement.
 A merge card's click, for the task's own change or a reviewed pull request, reads the merges the project allows for its target branch right before anything is sent (`wayToSend`, `src/core/forge/mergeWays.ts`), and picks one (`changeMergeWay`): a squash where allowed, otherwise a rebase merge, then a merge commit.
 GitHub rereads the pull request's target and head, then reads that target's rules rather than the default branch's; an unreadable or changed target holds the merge.
-A 404 rules response means no rules on any target; a permission refusal or a pull request rule without merge methods holds a non-default target but retains the default branch's existing behavior.
+A 404 rules response means no rules on any target; a permission refusal or a pull request rule without merge methods holds a non-default target.
+On the default branch, a permission refusal reads as no rules, and a pull request rule without merge methods leaves the project's merge settings to decide.
 For a non-default target GitHub must also report the pull request ready to merge, so an unreadable or blocking branch protection holds it.
-Required checks named in GitHub rule sets must be present and passing in a complete reading before a merge is sent, from the named GitHub App where the rule names one.
+On the default branch the existing checks hold applies; GitHub itself refuses a merge when a required check has not reported.
 A project that allows none of them holds the merge with nothing sent, and the click's answer names the project's settings to change.
 `putIn` has no way of its own to fall back on: every caller passes the way it read, and GitHub and GitLab refuse one that was not read.
 The verified story supplies the fork's squash commit title, summary and breaking-change footer, without renaming the contributor's request.

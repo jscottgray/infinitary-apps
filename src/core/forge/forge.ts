@@ -94,8 +94,6 @@ export type ForgeCheck = {
   finishedAt?: number;
   run?: number;
   workflow?: number;
-  /** GitHub App that reported this check, when the host identifies it. */
-  appId?: number;
   event?: string;
   status?: string;
   conclusion?: string | null;
@@ -246,9 +244,6 @@ export type ForgeRuleset = {
   /** The merge methods its pull request rule allows, when it names any. */
   mergeMethods?: string[];
   mergeMethodsUnreadable?: true;
-  /** The check contexts a branch rule requires on the change's head. */
-  requiredChecks?: { context: string; appId?: number }[];
-  requiredChecksUnreadable?: true;
 };
 
 /**

@@ -16,7 +16,7 @@ type CheckRunJson = {
   status: string;
   conclusion: string | null;
   check_suite?: { id: number } | null;
-  app?: { slug?: string; id?: number };
+  app?: { slug?: string };
   pull_requests?: { number: number }[];
   started_at?: string | null;
   completed_at?: string | null;
@@ -459,7 +459,6 @@ export class GitHubChecks {
           state: (run.id === undefined ? undefined : recovered.get(run.id)) ?? runState(run),
           status: run.status,
           conclusion: run.conclusion,
-          ...(typeof run.app?.id === "number" ? { appId: run.app.id } : {}),
           ...checkTimes(run.started_at, run.completed_at),
           ...(workflow
             ? { run: workflow.id, workflow: workflow.workflow_id, event: workflow.event }

@@ -5,7 +5,7 @@
       "kind": "fix",
       "area": "crewmates",
       "title": "Pull requests use their target branch's merge rules",
-      "body": "A requested merge now chooses a method allowed by the pull request's target branch. This preserves individual commits when that branch permits a rebase or merge commit but not a squash, and waits for required checks before sending the merge.",
+      "body": "A requested merge now chooses a method allowed by the pull request's target branch. This preserves individual commits when that branch permits a rebase or merge commit but not a squash, and waits for GitHub's readiness on a non-default target.",
       "noPicture": "The change affects the merge request sent to the project host, not a screen.",
       "noDocsSite": "The documentation site does not describe merge method selection.",
       "provenance": { "origin": "change" }

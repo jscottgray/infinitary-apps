@@ -1021,8 +1021,6 @@ export class GitHubForge implements Forge {
         rules: Set<string>;
         mergeMethods?: string[];
         mergeMethodsUnreadable?: true;
-        requiredChecks?: { context: string; appId?: number }[];
-        requiredChecksUnreadable?: true;
       }
     >();
     const path = `${this.repoPath()}/rules/branches/${branch.split("/").map(encodeURIComponent).join("/")}`;
@@ -1039,36 +1037,12 @@ export class GitHubForge implements Forge {
         parameters?: {
           allowed_merge_methods?: string[];
           merge_method?: string;
-          required_status_checks?: { context?: string; integration_id?: number | null }[];
         };
       }[];
       for (const rule of rules) {
         const id = typeof rule.ruleset_id === "number" ? rule.ruleset_id : 0;
         const entry = found.get(id) ?? { rules: new Set<string>() };
         if (rule.type) entry.rules.add(rule.type);
-        if (rule.type === "required_status_checks") {
-          const checks = rule.parameters?.required_status_checks;
-          if (
-            Array.isArray(checks) &&
-            checks.every(
-              (check) =>
-                typeof check.context === "string" &&
-                !!check.context &&
-                (check.integration_id == null ||
-                  (Number.isSafeInteger(check.integration_id) && check.integration_id > 0)),
-            )
-          )
-            entry.requiredChecks = [
-              ...(entry.requiredChecks ?? []),
-              ...checks.map((check) => ({
-                context: check.context as string,
-                ...(typeof check.integration_id === "number"
-                  ? { appId: check.integration_id }
-                  : {}),
-              })),
-            ];
-          else entry.requiredChecksUnreadable = true;
-        }
         const methods = rule.parameters?.allowed_merge_methods;
         // A merge queue merges every pull request its own one way, whatever a request names.
         const queueWay = rule.parameters?.merge_method;
@@ -1115,8 +1089,6 @@ export class GitHubForge implements Forge {
         rules: [...entry.rules],
         ...(entry.mergeMethods ? { mergeMethods: entry.mergeMethods } : {}),
         ...(entry.mergeMethodsUnreadable ? { mergeMethodsUnreadable: true as const } : {}),
-        ...(entry.requiredChecks ? { requiredChecks: entry.requiredChecks } : {}),
-        ...(entry.requiredChecksUnreadable ? { requiredChecksUnreadable: true as const } : {}),
       });
     }
     return sets;
@@ -1249,51 +1221,16 @@ export class GitHubForge implements Forge {
         return [] as ForgeRuleset[];
       throw caught;
     });
-    if (change) {
-      if (branch !== repo.default_branch && rules.some((rule) => rule.mergeMethodsUnreadable))
-        throw new ForgeError(
-          "refused",
-          `${this.place} did not name every allowed merge method on this branch, so nothing was sent.`,
-          true,
-        );
-      if (
-        rules.some(
-          (rule) =>
-            rule.requiredChecksUnreadable ||
-            (rule.rules.includes("required_status_checks") && !rule.requiredChecks),
-        )
-      )
-        throw new ForgeError(
-          "refused",
-          `${this.place} did not name every required check on this branch, so nothing was sent.`,
-          true,
-        );
-      const required = rules.flatMap((rule) => rule.requiredChecks ?? []);
-      if (required.length) {
-        const reading = await this.checks(change);
-        const passed = (requiredCheck: { context: string; appId?: number }) => {
-          const matches = reading.items.filter(
-            (item) =>
-              !item.summary &&
-              item.name === requiredCheck.context &&
-              (requiredCheck.appId === undefined || item.appId === requiredCheck.appId),
-          );
-          return (
-            matches.length > 0 &&
-            matches.every(
-              (item) =>
-                item.state === "success" || item.state === "skipped" || item.state === "neutral",
-            )
-          );
-        };
-        if (!reading.complete || required.some((check) => !passed(check)))
-          throw new ForgeError(
-            "refused",
-            `${this.place} has missing or non-green required checks for this pull request, so nothing was sent.`,
-            true,
-          );
-      }
-    }
+    if (
+      change &&
+      branch !== repo.default_branch &&
+      rules.some((rule) => rule.mergeMethodsUnreadable)
+    )
+      throw new ForgeError(
+        "refused",
+        `${this.place} did not name every allowed merge method on this branch, so nothing was sent.`,
+        true,
+      );
     return waysUnderRules(
       {
         squash: repo.allow_squash_merge,
