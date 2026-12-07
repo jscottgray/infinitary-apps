@@ -86,6 +86,7 @@ export {
   describeCheckState,
   ForgeAllowanceSpent,
   ForgeBaseMoved,
+  ForgeContributionRefused,
   ForgeError,
   ForgeMergeUnconfirmed,
   ForgeMovedError,

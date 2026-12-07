@@ -330,6 +330,25 @@ export class ForgeWriteError extends ForgeError {
 }
 
 /**
+ * The original project refused a pull request from the contributor's fork
+ * although the fork holds the branch, so pushing again changes nothing.
+ * GitHub answers a project's open pull request limit for accounts without
+ * write access with the same 404 as an unknown head, and only the project's
+ * admins can read that limit, so `open` is the sign-in's open pull requests
+ * there: an empty list rules the limit out, and undefined means they could
+ * not be read.
+ */
+export class ForgeContributionRefused extends ForgeWriteError {
+  constructor(
+    message: string,
+    readonly open: readonly { number: number; url: string; draft: boolean }[] | undefined,
+  ) {
+    super("failed", "refused", message);
+    this.name = "ForgeContributionRefused";
+  }
+}
+
+/**
  * The host refused because the sign-in's hourly allowance is spent (a 403
  * or 429 with no calls left), with the time the host said it resets: a wait
  * on a fact the host gave, not a verdict on what was asked. Its failure

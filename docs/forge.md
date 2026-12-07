@@ -96,6 +96,8 @@ Work-computer tasks with a separate push address use independent named remotes r
 Preparation and moves carry the prepared fetch and push addresses together, including moves back home and replay of a received pack.
 A computer that runs the task receives the separate push address only after it advertises `fork-contributions`; an older computer must be updated before preparation or moving work.
 GitHub opens the upstream pull request with the fork's owner and repository as its head.
+GitHub answers that request with the same 404 for a head it cannot find as for a project's limit on open pull requests by accounts without write access, a limit only the project's admins can read.
+After such a 404 it sends nothing again: it reads the branch on the fork, and when the fork holds it, the refusal (`ForgeContributionRefused`) names the sign-in's open pull requests on the original project from its issue list, so `open_change` tells the crewmate to wait for one to merge or close rather than to push again, and to report a blocker when there are none; a fork without the branch keeps the push hint.
 GitLab opens the merge request in the source fork with the upstream target project id.
 Bitbucket opens the pull request on the original repository with the fork as its source repository (`source.repository.full_name`), and reads a fork's commits in the fork.
 GitHub and Bitbucket compare a fork's owner and name without case (`contributionOriginMatches`, the kind's `foldsNames`).

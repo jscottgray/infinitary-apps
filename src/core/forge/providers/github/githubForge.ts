@@ -22,6 +22,7 @@ import {
   type ForgeChange,
   type ForgeChecks,
   type ForgeComment,
+  ForgeContributionRefused,
   ForgeError,
   type ForgeLocation,
   ForgeMovedError,
@@ -152,6 +153,14 @@ type PullStateJson = PullJson & {
   mergeable_state?: string;
   maintainer_can_modify?: boolean;
   user?: { login?: string } | null;
+};
+
+/** An item of a project's issue list: a pull request carries `pull_request`. */
+type IssueJson = {
+  number?: number;
+  html_url?: string;
+  draft?: boolean;
+  pull_request?: unknown;
 };
 
 type AsyncMergeJson = {
@@ -414,9 +423,53 @@ export class GitHubForge implements Forge {
         ...(input.draft ? { draft: true } : {}),
       }),
     );
+    if (answer.status === 404 && this.location.source)
+      throw await this.refusedContribution(input.branch, answer.body);
     if (answer.status !== 201)
       throw changeWriteError(answer.status, "opening the pull request", answer.body);
     return changeOf(JSON.parse(answer.body) as PullJson, input.branch);
+  }
+
+  /**
+   * Reads why the original project answered a fork's pull request with 404,
+   * after the refusal and without sending it again: a branch the fork does
+   * not hold keeps the ordinary refusal with its push hint, and a pushed one
+   * names the sign-in's open pull requests there.
+   */
+  private async refusedContribution(branch: string, body: string): Promise<ForgeWriteError> {
+    const refused = changeWriteError(404, "opening the pull request", body);
+    const fork = this.location.source?.fullName;
+    const head = await this.readBranchHead(branch, this.sourcePath()).catch(() => undefined);
+    if (!fork || !head) return refused;
+    const project = `${this.location.owner}/${this.location.name}`;
+    const open = await this.openPullsOfSignIn().catch(() => undefined);
+    const pushed = `${fork} holds ${branch} at ${head}`;
+    const limit =
+      "GitHub gives this same 404 when the project's limit on open pull requests for accounts without write access is reached, and only the project's admins can read that limit";
+    const words =
+      open === undefined
+        ? `${pushed}, so the branch is pushed. ${limit}; your open pull requests on ${project} could not be read`
+        : open.length === 0
+          ? `${pushed}, and your sign-in has no open pull requests on ${project}, so neither an unpushed branch nor that project's limit on open pull requests explains the refusal`
+          : `${pushed}, so the branch is pushed. Your sign-in has ${open.length} open pull request${open.length === 1 ? "" : "s"} on ${project}: ${open.map((pull) => `#${pull.number}${pull.draft ? " (draft)" : ""} ${pull.url}`).join(", ")}. ${limit}`;
+    return new ForgeContributionRefused(`${refused.message.replace(/\.$/, "")}. ${words}`, open);
+  }
+
+  /** The signed-in account's open pull requests on this project, from its issue list. */
+  private async openPullsOfSignIn(): Promise<{ number: number; url: string; draft: boolean }[]> {
+    const login = await this.viewerLogin();
+    if (!login) throw new ForgeError("not-found", "GitHub did not name the signed-in account.");
+    const items = await this.request(
+      "GET",
+      `${this.repoPath()}/issues?creator=${encodeURIComponent(login)}&state=open&per_page=100`,
+    );
+    if (!Array.isArray(items))
+      throw new ForgeError("refused", "GitHub's issue list was not a list.");
+    return items.flatMap((item: IssueJson) =>
+      item.pull_request && typeof item.number === "number"
+        ? [{ number: item.number, url: item.html_url ?? "", draft: item.draft === true }]
+        : [],
+    );
   }
 
   private checkReads(change: ForgeChange): GitHubChecks {

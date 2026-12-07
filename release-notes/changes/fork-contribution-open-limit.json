@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "id": "fork-contribution-open-limit",
+      "kind": "fix",
+      "title": "Say why GitHub refused a contribution from your fork",
+      "body": "When an original project on GitHub limits how many pull requests you may have open there and you have reached it, the crewmate now names your open pull requests and waits for one to merge or close, instead of asking to push a branch that is already pushed.",
+      "area": "projects",
+      "noPicture": "The change is in what a crewmate reports after GitHub refuses a contribution, which has no view of its own.",
+      "provenance": { "origin": "change" }
+    }
+  ]
+}

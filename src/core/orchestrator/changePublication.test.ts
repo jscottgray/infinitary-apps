@@ -19,6 +19,7 @@ import type { Batches } from "../batches/batches";
 import {
   AttachmentUploadError,
   type ForgeChange,
+  ForgeContributionRefused,
   ForgeError,
   ForgeWriteError,
   GITLAB_PRIVATE_MEDIA_REFUSAL,
@@ -1207,6 +1208,36 @@ describe("the change delivery and the sign-in where the project lives", () => {
       );
     }
   });
+
+  // Regression: a contribution its fork already holds was refused with 404 and the crewmate told to push again.
+  it.each([
+    {
+      open: [{ number: 801, url: "https://github.com/x/y/pull/801", draft: false }],
+      next: "Report a wait on those pull requests and call open_change again once one of them merges or closes",
+    },
+    { open: [], next: "Report this as a blocker." },
+    { open: undefined, next: "Read your open pull requests there with github_read" },
+  ])(
+    "never sends a refused contribution its fork holds back to push ($next)",
+    async ({ open, next }) => {
+      const forge = new FakeForge();
+      forge.change = null;
+      forge.fail.openChange = new ForgeContributionRefused(
+        "GitHub answered 404 when opening the pull request. Nothing was written. Not Found",
+        open,
+      );
+      const { tasks, repos, service } = setup({ forge });
+      await insertDirectPrTask(tasks, repos);
+      const text = await service.publication.open("ab12cd34", {
+        title: "fix: correct title",
+        body: "b",
+      });
+      expect(text).toContain("Pushing again changes nothing.");
+      expect(text).toContain(next);
+      expect(text).not.toContain("Push your branch first");
+      expect(forge.calls.filter((call) => call.startsWith("openChange"))).toHaveLength(1);
+    },
+  );
 
   it("says in the feed that the host refused the change, and asks for write access", async () => {
     const forge = new FakeForge();

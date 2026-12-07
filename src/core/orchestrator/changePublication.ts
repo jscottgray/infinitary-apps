@@ -18,6 +18,7 @@ import {
   changeTitle,
   type Forge,
   type ForgeChange,
+  ForgeContributionRefused,
   ForgeError,
   ForgeWriteError,
   forkStoryForge,
@@ -1111,6 +1112,15 @@ export class ChangePublication {
         record.id,
       );
       return `${place} did not allow opening the change: ${message}. Report this as a blocker: the captain needs write access to the project there.`;
+    }
+    if (caught instanceof ForgeContributionRefused) {
+      const next =
+        caught.open === undefined
+          ? `Read your open pull requests there with ${appTool("github_read")}: if they explain the refusal, report a wait on them, or else report this as a blocker.`
+          : caught.open.length === 0
+            ? "Report this as a blocker."
+            : `Report a wait on those pull requests and call ${appTool("open_change")} again once one of them merges or closes, or once the project's maintainers lift the limit for this account.`;
+      return `${place} refused to open the change: ${message}. Pushing again changes nothing. ${next}`;
     }
     if (caught instanceof ForgeError && caught.failure === "refused") {
       return `${place} refused to open the change: ${message}. Push your branch first (git push) if you have not, then call ${appTool("open_change")} again.`;
