@@ -331,7 +331,8 @@ export class ForgeWriteError extends ForgeError {
 
 /** The sign-in's open pull requests on a project, as far as a bounded read of its issue list went. */
 export type OpenPullsOfSignIn = {
-  pulls: readonly { number: number; url: string; draft: boolean }[];
+  /** `draft` is undefined where the list did not say, so a pull request is never ready by default. */
+  pulls: readonly { number: number; url: string; draft: boolean | undefined }[];
   /** False when the read stopped at its page bound, so pull requests past it are not known. */
   complete: boolean;
 };
@@ -343,8 +344,9 @@ export type OpenPullsOfSignIn = {
  * access with the same 404 as an unknown head, and only the project's admins
  * can read that limit, so `open` is the sign-in's open pull requests there,
  * which may explain the refusal: it is undefined when the fork's branch or
- * the list could not be read, and only a complete list without a pull
- * request that is not a draft rules the default limit out.
+ * the list could not be read, and only a complete list of drafts rules the
+ * default limit out. Nothing here says a limit applies: that is the
+ * project's own word, in its documents or from its maintainers.
  */
 export class ForgeContributionRefused extends ForgeWriteError {
   constructor(

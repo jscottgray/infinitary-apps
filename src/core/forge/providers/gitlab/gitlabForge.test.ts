@@ -461,6 +461,14 @@ describe("GitLabForge", () => {
       await expect(forge.branchHead("missing")).rejects.toMatchObject({ failure: "refused" });
     });
 
+    // Review: a branch read that failed was taken as a missing branch and sent back to push.
+    it("keeps a branch read GitLab failed apart from a missing branch", async () => {
+      const { forge } = forgeAnswering(() =>
+        Response.json({ message: "502 Bad Gateway" }, { status: 502 }),
+      );
+      await expect(forge.branchHead("fm/task-1")).rejects.toMatchObject({ failure: "transient" });
+    });
+
     // INF-290 F5: an upload's 401 is read the way the client reads every other 401.
     it.each([
       [true, "permission", 0],

@@ -4,7 +4,7 @@
       "id": "fork-contribution-open-limit",
       "kind": "fix",
       "title": "Say why GitHub refused a contribution from your fork",
-      "body": "When GitHub refuses a contribution from your fork that is already pushed, the crewmate now names your open pull requests on the original project, which may hold its limit on open pull requests, and waits for one to merge or close, instead of asking to push the branch again.",
+      "body": "When GitHub refuses a contribution from your fork that is already pushed, the crewmate now names your open pull requests on the original project, which may hold its limit on open pull requests, and waits for one to merge or close only where the project says such a limit applies, instead of asking to push the branch again.",
       "area": "projects",
       "noPicture": "The change is in what a crewmate reports after GitHub refuses a contribution, which has no view of its own.",
       "provenance": { "origin": "change" }

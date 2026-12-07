@@ -54,8 +54,23 @@ const openIssue = {
   state: "open",
   user: { login: "contributor" },
 };
+const listedBy = "issues?creator=contributor&state=open&per_page=100";
+/** GitHub's issue list read: its first page by the project's name, the rest where its Link header points. */
 const openByContributor = (page = 1) =>
-  `/repos/octocat/Hello-World/issues?creator=contributor&state=open&per_page=100&page=${page}`;
+  page === 1
+    ? `/repos/octocat/Hello-World/${listedBy}`
+    : `/repositories/${upstream.id}/${listedBy}&page=${page}`;
+/** One page of that list as GitHub answers it, naming the next and last pages while more remain. */
+const listPage = (items: unknown[], page: number, last: number) =>
+  new Response(JSON.stringify(items), {
+    status: 200,
+    headers:
+      page < last
+        ? {
+            link: `<https://api.github.com${openByContributor(page + 1)}>; rel="next", <https://api.github.com${openByContributor(last)}>; rel="last"`,
+          }
+        : {},
+  });
 /** A full page of the contributor's open issues, which hides any pull request on a later page. */
 const issuePage = (page: number) =>
   Array.from({ length: 100 }, (_, index) => ({
@@ -75,6 +90,8 @@ function fixture(
     ["/repos/contributor/Hello-World", null],
     ["/user/repos?affiliation=owner&per_page=100&page=1", [fork]],
   ]);
+  /** Answers for a family of paths, read when no exact path above matches. */
+  const answers: ((path: string) => Response | undefined)[] = [];
   const forge = new GitHubForge(
     {
       kind: "github",
@@ -93,7 +110,11 @@ function fixture(
           ? (JSON.parse(String(init.body)) as Record<string, unknown>)
           : undefined;
         calls.push({ path, method, ...(body ? { body } : {}) });
-        const value = response.get(`${method} ${path}`) ?? response.get(path);
+        // A path set to null answers 404, so only a path never set reads the answers.
+        const key = response.has(`${method} ${path}`) ? `${method} ${path}` : path;
+        const value = response.has(key)
+          ? response.get(key)
+          : answers.map((answer) => answer(path)).find((answered) => answered !== undefined);
         if (value instanceof Response) return value.clone();
         if (value instanceof Error) throw value;
         if (value === undefined) throw new Error(`Unexpected host request: ${method} ${path}`);
@@ -103,7 +124,7 @@ function fixture(
       },
     },
   );
-  return { forge, calls, response };
+  return { forge, calls, response, answers };
 }
 
 describe("approved fork contribution route on GitHub", () => {
@@ -244,6 +265,9 @@ describe("approved fork contribution route on GitHub", () => {
     expect((refused as Error).message).toContain(
       `contributor/renamed-fork holds ${branch} at ${head}`,
     );
+    expect((refused as Error).message).toContain(
+      "#801 https://github.com/octocat/Hello-World/pull/801, #794 https://github.com/octocat/Hello-World/pull/794, #603 (draft) https://github.com/octocat/Hello-World/pull/603.",
+    );
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
   });
 
@@ -262,7 +286,7 @@ describe("approved fork contribution route on GitHub", () => {
     },
     {
       reading: "more open issues than the bounded read takes",
-      pages: Array.from({ length: 10 }, (_, index) => issuePage(index + 1)),
+      pages: Array.from({ length: 12 }, (_, index) => issuePage(index + 1)),
       open: { pulls: [], complete: false },
     },
     {
@@ -279,7 +303,10 @@ describe("approved fork contribution route on GitHub", () => {
       });
       response.set("POST /repos/octocat/Hello-World/pulls", limitRefusal());
       pages.forEach((page, index) => {
-        response.set(openByContributor(index + 1), page);
+        response.set(
+          openByContributor(index + 1),
+          page instanceof Response ? page : listPage(page, index + 1, pages.length),
+        );
       });
       const refused = await forge
         .openChange({
@@ -293,6 +320,115 @@ describe("approved fork contribution route on GitHub", () => {
       expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
     },
   );
+
+  // Review: an issue list item without its draft state was counted ready for review.
+  it("names a pull request whose draft state the issue list does not give as not read", async () => {
+    const { forge, response } = fixture(true);
+    response.set("/repos/contributor/renamed-fork/git/ref/heads/fix", {
+      object: { type: "commit", sha: head },
+    });
+    response.set("POST /repos/octocat/Hello-World/pulls", limitRefusal());
+    const { draft: _unsaid, ...withoutDraft } = openPull(801);
+    response.set(openByContributor(), [withoutDraft]);
+    const refused = (await forge
+      .openChange({ branch: "fix", title: "fix: correct the example", body: "Contribution story" })
+      .catch((error: unknown) => error)) as ForgeContributionRefused;
+    expect(refused.open?.pulls).toEqual([
+      { number: 801, url: "https://github.com/octocat/Hello-World/pull/801", draft: undefined },
+    ]);
+    expect(refused.message).toContain(
+      "#801 (draft state not read) https://github.com/octocat/Hello-World/pull/801",
+    );
+  });
+
+  // Review, and docs/principles.md: a long list prints its count, its first names and the read that lists the rest.
+  it("prints a long list of open pull requests as its count, its first ten and the read that lists the rest", async () => {
+    const { forge, response } = fixture(true);
+    response.set("/repos/contributor/renamed-fork/git/ref/heads/fix", {
+      object: { type: "commit", sha: head },
+    });
+    response.set("POST /repos/octocat/Hello-World/pulls", limitRefusal());
+    response.set(
+      openByContributor(),
+      Array.from({ length: 12 }, (_, index) => openPull(901 + index)),
+    );
+    const refused = (await forge
+      .openChange({ branch: "fix", title: "fix: correct the example", body: "Contribution story" })
+      .catch((error: unknown) => error)) as ForgeContributionRefused;
+    expect(refused.open?.pulls).toHaveLength(12);
+    expect(refused.message).toContain("12 total");
+    expect(refused.message).toContain("https://github.com/octocat/Hello-World/pull/910");
+    expect(refused.message).not.toContain("https://github.com/octocat/Hello-World/pull/911");
+    expect(refused.message).toContain(
+      "GET /repos/octocat/Hello-World/issues?creator=contributor&state=open lists the rest",
+    );
+  });
+
+  // Review: the issue list was read with no bound on its bytes. A page past the JSON cap is read
+  // again in smaller pages, as the gateway reads one, never whole.
+  it("reads an issue list page past the JSON cap again in smaller pages", async () => {
+    const { forge, response, calls, answers } = fixture(true);
+    response.set("/repos/contributor/renamed-fork/git/ref/heads/fix", {
+      object: { type: "commit", sha: head },
+    });
+    response.set("POST /repos/octocat/Hello-World/pulls", limitRefusal());
+    // GitHub's issue list carries each pull request's whole description.
+    const pulls = Array.from({ length: 100 }, (_, index) => ({
+      ...openPull(1000 + index),
+      body: "Steps to reproduce the failure on a clean checkout. ".repeat(80),
+    }));
+    // GitHub answers whatever page size a read asks for, naming the next page while more remain.
+    answers.push((path) => {
+      const asked =
+        /^\/(?:repos\/octocat\/Hello-World|repositories\/1296269)\/issues\?creator=contributor&state=open&per_page=(\d+)(?:&page=(\d+))?$/.exec(
+          path,
+        );
+      if (!asked) return undefined;
+      const size = Number(asked[1]);
+      const page = Number(asked[2] ?? 1);
+      const next = `https://api.github.com/repositories/${upstream.id}/issues?creator=contributor&state=open&per_page=${size}&page=${page + 1}`;
+      return new Response(JSON.stringify(pulls.slice((page - 1) * size, page * size)), {
+        headers: page * size < pulls.length ? { link: `<${next}>; rel="next"` } : {},
+      });
+    });
+    const refused = (await forge
+      .openChange({ branch: "fix", title: "fix: correct the example", body: "Contribution story" })
+      .catch((error: unknown) => error)) as ForgeContributionRefused;
+    expect(refused.open?.complete).toBe(true);
+    expect(refused.open?.pulls.map((pull) => pull.number)).toEqual(
+      pulls.map((pull) => pull.number),
+    );
+    const sizes = calls
+      .filter((call) => call.path.includes("/issues?"))
+      .map((call) => Number(/per_page=(\d+)/.exec(call.path)?.[1]));
+    expect(sizes[0]).toBe(100);
+    expect(sizes.length).toBeGreaterThan(1);
+    expect(Math.max(...sizes.slice(1))).toBeLessThan(100);
+  });
+
+  // Review: a fork branch read that failed was taken as a missing branch and sent back to push.
+  it.each([
+    { reading: "a 404", answer: () => null, failure: "refused" },
+    {
+      reading: "a 401",
+      answer: () => new Response('{"message":"Bad credentials"}', { status: 401 }),
+      failure: "sign-in",
+    },
+    {
+      reading: "a 502",
+      answer: () => new Response('{"message":"Bad gateway"}', { status: 502 }),
+      failure: "transient",
+    },
+    {
+      reading: "a page that is not JSON",
+      answer: () => new Response("<html><body>Unicorn!</body></html>", { status: 200 }),
+      failure: "transient",
+    },
+  ])("reads a fork branch answering $reading as $failure", async ({ answer, failure }) => {
+    const { forge, response } = fixture(true);
+    response.set("/repos/contributor/renamed-fork/git/ref/heads/fix", answer());
+    await expect(forge.branchHead("fix")).rejects.toMatchObject({ failure });
+  });
 
   it("keeps the ordinary refusal when the fork does not hold the refused branch", async () => {
     const { forge, response, calls } = fixture(true);

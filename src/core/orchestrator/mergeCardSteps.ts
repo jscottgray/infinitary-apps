@@ -342,7 +342,10 @@ export class MergeCardSteps {
         pushed = await forge.branchHead(branch);
       } catch (caught) {
         if (isSignInForgeFailure(caught)) return signIn(forge);
-        if (!(caught instanceof ForgeError)) return stop("push", wordsOf(caught), "app");
+        // The host's refusal is its answer for a branch that is not there; any
+        // other failed read leaves the push unknown and says why.
+        if (!(caught instanceof ForgeError && caught.failure === "refused"))
+          return stop("push", wordsOf(caught), "app");
       }
       if (pushed !== head)
         return stop(

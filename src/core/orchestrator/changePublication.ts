@@ -1114,14 +1114,15 @@ export class ChangePublication {
       return `${place} did not allow opening the change: ${message}. Report this as a blocker: the captain needs write access to the project there.`;
     }
     if (caught instanceof ForgeContributionRefused) {
-      const ready = caught.open?.pulls.filter((pull) => !pull.draft) ?? [];
+      const pulls = caught.open?.pulls ?? [];
       // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
-      const next =
-        ready.length > 0
-          ? `Your open pull requests there that are ready for review may hold the project's limit on open pull requests: report a wait on them, and call ${appTool("open_change")} again once one of them merges or closes, or once the project's maintainers lift the limit for this account; if it is still refused then, report this as a blocker.`
-          : caught.open?.complete
-            ? "None of your open pull requests there is ready for review, so the limit explains the refusal only where the project counts drafts: report this as a blocker."
-            : `Read with ${appTool("github_read")} what this answer could not before anything else: push only if your fork does not hold the branch, report a wait if your open pull requests there that are ready for review explain the refusal, or else report this as a blocker.`;
+      const wait = `report a wait on your open pull requests there that are ready for review only where the project's own documents or its maintainers state a limit they reach, and call ${appTool("open_change")} again once one of them merges or closes; otherwise, or if it is still refused then, report this as a blocker that names them.`;
+      // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
+      const next = pulls.some((pull) => pull.draft === false)
+        ? `This answer cannot tell whether a limit applies: ${wait}`
+        : caught.open?.complete && pulls.every((pull) => pull.draft === true)
+          ? "None of your open pull requests there is ready for review, so the limit explains the refusal only where the project counts drafts: report this as a blocker."
+          : `Read with ${appTool("github_read")} what this answer could not before anything else: push only if your fork does not hold the branch, and ${wait}`;
       // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
       return `${place} refused to open the change: ${message}. ${next}`;
     }

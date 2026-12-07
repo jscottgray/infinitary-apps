@@ -1210,17 +1210,25 @@ describe("the change delivery and the sign-in where the project lives", () => {
   });
 
   // Regression: a contribution its fork already holds was refused with 404 and the crewmate told to push again.
-  // Review: the limit is a possible cause, a draft alone is no reason to wait, and an unread list rules nothing out.
-  const pull = (number: number, draft: boolean) => ({
+  // Review: the limit is a possible cause, a wait needs the project's word that it applies, a
+  // draft alone is no reason to wait, and an unread list or draft state rules nothing out.
+  const pull = (number: number, draft: boolean | undefined) => ({
     number,
     url: `https://github.com/x/y/pull/${number}`,
     draft,
   });
+  const conditionalWait =
+    "report a wait on your open pull requests there that are ready for review only where the project's own documents or its maintainers state a limit they reach, and call open_change again once one of them merges or closes; otherwise, or if it is still refused then, report this as a blocker that names them.";
   it.each([
     {
       reading: "a pull request ready for review",
       open: { pulls: [pull(801, false), pull(603, true)], complete: true },
-      next: "Your open pull requests there that are ready for review may hold the project's limit on open pull requests: report a wait on them",
+      next: `This answer cannot tell whether a limit applies: ${conditionalWait}`,
+    },
+    {
+      reading: "a pull request ready for review on a partial list",
+      open: { pulls: [pull(801, false)], complete: false },
+      next: `This answer cannot tell whether a limit applies: ${conditionalWait}`,
     },
     {
       reading: "only a draft",
@@ -1228,14 +1236,19 @@ describe("the change delivery and the sign-in where the project lives", () => {
       next: "None of your open pull requests there is ready for review, so the limit explains the refusal only where the project counts drafts: report this as a blocker.",
     },
     {
+      reading: "a pull request whose draft state was not read",
+      open: { pulls: [pull(801, undefined), pull(603, true)], complete: true },
+      next: `Read with github_read what this answer could not before anything else: push only if your fork does not hold the branch, and ${conditionalWait}`,
+    },
+    {
       reading: "a partial list with only drafts",
       open: { pulls: [pull(603, true)], complete: false },
-      next: "Read with github_read what this answer could not before anything else: push only if your fork does not hold the branch",
+      next: `Read with github_read what this answer could not before anything else: push only if your fork does not hold the branch, and ${conditionalWait}`,
     },
     {
       reading: "nothing read",
       open: undefined,
-      next: "Read with github_read what this answer could not before anything else: push only if your fork does not hold the branch",
+      next: `Read with github_read what this answer could not before anything else: push only if your fork does not hold the branch, and ${conditionalWait}`,
     },
   ])("never sends a refused contribution back to push on $reading", async ({ open, next }) => {
     const forge = new FakeForge();

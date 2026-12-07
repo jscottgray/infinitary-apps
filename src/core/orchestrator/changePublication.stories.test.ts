@@ -1303,6 +1303,32 @@ describe("shared story delivery boundaries", () => {
       expect(opens(at)).toBe(0);
     });
 
+    // Review: a branch read that failed was answered as an unpushed branch and sent back to push.
+    const unread = `GitHub answered 502 to the branch read, so whether ${phone} is pushed there is not known.`;
+    it.each([
+      {
+        reading: "is not there",
+        failed: new ForgeError("refused", "The story's branch has not been confirmed on GitHub."),
+        missing: `${phone} is not pushed where the project lives. Push it (git push).`,
+        by: "crewmate",
+      },
+      {
+        reading: "could not be read",
+        failed: new ForgeError("transient", unread),
+        missing: unread,
+        by: "app",
+      },
+    ])("stops at the push when the branch $reading, asking for a push only then", async (read) => {
+      const { at, story } = await deliveringFromAnotherBranch();
+      Object.assign(at.forge, { branchHead: () => Promise.reject(read.failed) });
+      const walk = await at.service.mergeCard.walk("ab12cd34", {
+        ...story,
+        title: "feat: share the story",
+      });
+      expect(walk.stop).toEqual({ step: "push", missing: read.missing, by: read.by });
+      expect(opens(at)).toBe(0);
+    });
+
     it("stops at the proof and names the reviewer when no review judged this version", async () => {
       const { at, story: saved } = await deliveringFromAnotherBranch();
       // One title for the story, the pull request and the card.
