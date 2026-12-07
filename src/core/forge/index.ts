@@ -94,6 +94,7 @@ export {
   isRedCheckState,
   isSignInForgeFailure,
   isTransientForgeFailure,
+  type OpenPullsOfSignIn,
   type TeamQueueLeftovers,
 } from "./forge";
 export { type GitHubCli, githubCliFor } from "./githubCli";

@@ -329,19 +329,27 @@ export class ForgeWriteError extends ForgeError {
   }
 }
 
+/** The sign-in's open pull requests on a project, as far as a bounded read of its issue list went. */
+export type OpenPullsOfSignIn = {
+  pulls: readonly { number: number; url: string; draft: boolean }[];
+  /** False when the read stopped at its page bound, so pull requests past it are not known. */
+  complete: boolean;
+};
+
 /**
- * The original project refused a pull request from the contributor's fork
- * although the fork holds the branch, so pushing again changes nothing.
- * GitHub answers a project's open pull request limit for accounts without
- * write access with the same 404 as an unknown head, and only the project's
- * admins can read that limit, so `open` is the sign-in's open pull requests
- * there: an empty list rules the limit out, and undefined means they could
- * not be read.
+ * The original project refused a pull request from the contributor's fork,
+ * and the fork's branch was then read rather than found missing. GitHub
+ * answers a project's open pull request limit for accounts without write
+ * access with the same 404 as an unknown head, and only the project's admins
+ * can read that limit, so `open` is the sign-in's open pull requests there,
+ * which may explain the refusal: it is undefined when the fork's branch or
+ * the list could not be read, and only a complete list without a pull
+ * request that is not a draft rules the default limit out.
  */
 export class ForgeContributionRefused extends ForgeWriteError {
   constructor(
     message: string,
-    readonly open: readonly { number: number; url: string; draft: boolean }[] | undefined,
+    readonly open: OpenPullsOfSignIn | undefined,
   ) {
     super("failed", "refused", message);
     this.name = "ForgeContributionRefused";

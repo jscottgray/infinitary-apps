@@ -54,8 +54,14 @@ const openIssue = {
   state: "open",
   user: { login: "contributor" },
 };
-const openByContributor =
-  "/repos/octocat/Hello-World/issues?creator=contributor&state=open&per_page=100";
+const openByContributor = (page = 1) =>
+  `/repos/octocat/Hello-World/issues?creator=contributor&state=open&per_page=100&page=${page}`;
+/** A full page of the contributor's open issues, which hides any pull request on a later page. */
+const issuePage = (page: number) =>
+  Array.from({ length: 100 }, (_, index) => ({
+    ...openIssue,
+    number: 10_000 + page * 100 + index,
+  }));
 
 function fixture(
   source = false,
@@ -213,7 +219,12 @@ describe("approved fork contribution route on GitHub", () => {
       object: { type: "commit", sha: head },
     });
     response.set("POST /repos/octocat/Hello-World/pulls", limitRefusal());
-    response.set(openByContributor, [openPull(801), openPull(794), openIssue, openPull(603, true)]);
+    response.set(openByContributor(), [
+      openPull(801),
+      openPull(794),
+      openIssue,
+      openPull(603, true),
+    ]);
     const refused = await forge
       .openChange({ branch, title: "fix: correct the example", body: "Contribution story" })
       .catch((error: unknown) => error);
@@ -221,11 +232,14 @@ describe("approved fork contribution route on GitHub", () => {
     expect(refused).toMatchObject({
       outcome: "failed",
       failure: "refused",
-      open: [
-        { number: 801, url: "https://github.com/octocat/Hello-World/pull/801", draft: false },
-        { number: 794, url: "https://github.com/octocat/Hello-World/pull/794", draft: false },
-        { number: 603, url: "https://github.com/octocat/Hello-World/pull/603", draft: true },
-      ],
+      open: {
+        pulls: [
+          { number: 801, url: "https://github.com/octocat/Hello-World/pull/801", draft: false },
+          { number: 794, url: "https://github.com/octocat/Hello-World/pull/794", draft: false },
+          { number: 603, url: "https://github.com/octocat/Hello-World/pull/603", draft: true },
+        ],
+        complete: true,
+      },
     });
     expect((refused as Error).message).toContain(
       `contributor/renamed-fork holds ${branch} at ${head}`,
@@ -233,22 +247,40 @@ describe("approved fork contribution route on GitHub", () => {
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
   });
 
+  // Review: a first page of newer issues hid open pull requests, and an unread list ruled nothing out.
   it.each([
-    { reading: "no open pull requests", issues: [openIssue], open: [] },
+    { reading: "no open pull requests", pages: [[openIssue]], open: { pulls: [], complete: true } },
+    {
+      reading: "a pull request past a full page of issues",
+      pages: [issuePage(1), [openPull(801)]],
+      open: {
+        pulls: [
+          { number: 801, url: "https://github.com/octocat/Hello-World/pull/801", draft: false },
+        ],
+        complete: true,
+      },
+    },
+    {
+      reading: "more open issues than the bounded read takes",
+      pages: Array.from({ length: 10 }, (_, index) => issuePage(index + 1)),
+      open: { pulls: [], complete: false },
+    },
     {
       reading: "an unreadable issue list",
-      issues: new Response("{}", { status: 403 }),
+      pages: [new Response("{}", { status: 403 })],
       open: undefined,
     },
   ])(
-    "says what it read when the refused fork branch is pushed and $reading",
-    async ({ issues, open }) => {
+    "says what it read when the refused fork branch is pushed and the sign-in has $reading",
+    async ({ pages, open }) => {
       const { forge, response, calls } = fixture(true);
       response.set(`/repos/contributor/renamed-fork/git/ref/heads/fix`, {
         object: { type: "commit", sha: head },
       });
       response.set("POST /repos/octocat/Hello-World/pulls", limitRefusal());
-      response.set(openByContributor, issues);
+      pages.forEach((page, index) => {
+        response.set(openByContributor(index + 1), page);
+      });
       const refused = await forge
         .openChange({
           branch: "fix",
@@ -273,6 +305,33 @@ describe("approved fork contribution route on GitHub", () => {
     expect(refused).not.toBeInstanceOf(ForgeContributionRefused);
     expect(calls.some((call) => call.path.includes("/issues"))).toBe(false);
   });
+
+  // Review: an unreadable fork branch was taken as missing and sent back to push.
+  it.each([
+    { reading: "a 502", answer: () => new Response('{"message":"Bad gateway"}', { status: 502 }) },
+    {
+      reading: "a 401",
+      answer: () => new Response('{"message":"Bad credentials"}', { status: 401 }),
+    },
+    { reading: "a lost connection", answer: () => new Error("Connection reset") },
+  ])(
+    "does not call the refused fork branch missing when its read answers $reading",
+    async ({ answer }) => {
+      const { forge, response, calls } = fixture(true);
+      response.set("/repos/contributor/renamed-fork/git/ref/heads/fix", answer());
+      response.set("POST /repos/octocat/Hello-World/pulls", limitRefusal());
+      const refused = await forge
+        .openChange({
+          branch: "fix",
+          title: "fix: correct the example",
+          body: "Contribution story",
+        })
+        .catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(ForgeContributionRefused);
+      expect((refused as ForgeContributionRefused).open).toBeUndefined();
+      expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
+    },
+  );
 
   it("does not confuse another fork's identically named branch with this contribution", async () => {
     const { forge, response } = fixture(true);

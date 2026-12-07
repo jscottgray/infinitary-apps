@@ -36,6 +36,7 @@ import {
   isFullCommitId,
   isSignInForgeFailure,
   type MergeAnswer,
+  type OpenPullsOfSignIn,
   type TeamQueueLeftovers,
 } from "../../forge";
 import { waysUnderRules } from "../../mergeWays";
@@ -157,7 +158,7 @@ type PullStateJson = PullJson & {
 
 // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
 const OPEN_PULLS_REFUSAL_WORDS =
-  "GitHub gives this same 404 when the project's limit on open pull requests for accounts without write access is reached, and only the project's admins can read that limit";
+  "GitHub gives this same 404 when the project limits open pull requests by accounts without write access and this account has reached the limit, which only the project's admins can read; drafts count toward it only where the project counts them";
 
 /** An item of a project's issue list: a pull request carries `pull_request`. */
 type IssueJson = {
@@ -428,7 +429,11 @@ export class GitHubForge implements Forge {
       }),
     );
     if (answer.status === 404 && this.location.source)
-      throw await this.refusedContribution(input.branch, answer.body);
+      throw await this.refusedContribution(
+        input.branch,
+        this.location.source.fullName,
+        answer.body,
+      );
     if (answer.status !== 201)
       throw changeWriteError(answer.status, "opening the pull request", answer.body);
     return changeOf(JSON.parse(answer.body) as PullJson, input.branch);
@@ -436,43 +441,65 @@ export class GitHubForge implements Forge {
 
   /**
    * Reads why the original project answered a fork's pull request with 404,
-   * after the refusal and without sending it again: a branch the fork does
-   * not hold keeps the ordinary refusal with its push hint, and a pushed one
-   * names the sign-in's open pull requests there.
+   * after the refusal and without sending it again. Only a 404 for the fork's
+   * branch confirms it is missing and keeps the ordinary refusal with its push
+   * hint; any other answer leaves it unknown, and a pushed branch names the
+   * sign-in's open pull requests there.
    */
-  private async refusedContribution(branch: string, body: string): Promise<ForgeWriteError> {
+  private async refusedContribution(
+    branch: string,
+    fork: string,
+    body: string,
+  ): Promise<ForgeWriteError> {
     const refused = changeWriteError(404, "opening the pull request", body);
-    const fork = this.location.source?.fullName;
-    const head = await this.readBranchHead(branch, this.sourcePath()).catch(() => undefined);
-    if (!fork || !head) return refused;
+    const nothing = refused.message.replace(/\.$/, "");
+    const ref = await this.apiCall(
+      "GET",
+      `${this.sourcePath()}/git/ref/heads/${encodeURIComponent(branch)}`,
+    ).catch(() => undefined);
+    if (ref?.status === 404) return refused;
+    const head = ref?.status === 200 ? refCommit(ref.body) : undefined;
+    if (!head)
+      return new ForgeContributionRefused(
+        // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
+        `${nothing}. ${branch} on ${fork} could not be read, so whether it is pushed there is not known`,
+        undefined,
+      );
     const project = `${this.location.owner}/${this.location.name}`;
     const open = await this.openPullsOfSignIn().catch(() => undefined);
     // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
-    const words = `${fork} holds ${branch} at ${head}${
+    const words = `${fork} holds ${branch} at ${head}, so the branch is pushed and pushing again changes nothing. ${
       open === undefined
-        ? `, so the branch is pushed. ${OPEN_PULLS_REFUSAL_WORDS}; your open pull requests on ${project} could not be read`
-        : open.length === 0
-          ? `, and your sign-in has no open pull requests on ${project}, so neither an unpushed branch nor that project's limit on open pull requests explains the refusal`
-          : `, so the branch is pushed. Your sign-in's open pull requests on ${project}: ${open.map((pull) => `#${pull.number}${pull.draft ? " (draft)" : ""} ${pull.url}`).join(", ")}. ${OPEN_PULLS_REFUSAL_WORDS}`
-    }`;
-    return new ForgeContributionRefused(`${refused.message.replace(/\.$/, "")}. ${words}`, open);
+        ? `Your open pull requests on ${project} could not be read`
+        : `Your sign-in's open pull requests on ${project}${open.complete ? "" : ", as far as its issue list was read"}: ${
+            open.pulls
+              .map((pull) => `#${pull.number}${pull.draft ? " (draft)" : ""} ${pull.url}`)
+              .join(", ") || "none"
+          }`
+    }. ${OPEN_PULLS_REFUSAL_WORDS}`;
+    return new ForgeContributionRefused(`${nothing}. ${words}`, open);
   }
 
   /** The signed-in account's open pull requests on this project, from its issue list. */
-  private async openPullsOfSignIn(): Promise<{ number: number; url: string; draft: boolean }[]> {
+  private async openPullsOfSignIn(): Promise<OpenPullsOfSignIn> {
     const login = await this.viewerLogin();
     if (!login) throw new ForgeError("not-found", "GitHub did not name the signed-in account.");
-    const items = await this.request(
-      "GET",
-      `${this.repoPath()}/issues?creator=${encodeURIComponent(login)}&state=open&per_page=100`,
+    const { items, complete } = await this.pages(
+      `${this.repoPath()}/issues?creator=${encodeURIComponent(login)}&state=open`,
+      (page) => {
+        if (!Array.isArray(page))
+          throw new ForgeError("refused", "GitHub's issue list was not a list.");
+        return page as IssueJson[];
+      },
     );
-    if (!Array.isArray(items))
-      throw new ForgeError("refused", "GitHub's issue list was not a list.");
-    return items.flatMap((item: IssueJson) =>
-      item.pull_request && typeof item.number === "number"
-        ? [{ number: item.number, url: item.html_url ?? "", draft: item.draft === true }]
-        : [],
-    );
+    return {
+      pulls: items.flatMap((item) =>
+        item.pull_request && typeof item.number === "number"
+          ? [{ number: item.number, url: item.html_url ?? "", draft: item.draft === true }]
+          : [],
+      ),
+      complete,
+    };
   }
 
   private checkReads(change: ForgeChange): GitHubChecks {
@@ -534,10 +561,9 @@ export class GitHubForge implements Forge {
         "refused",
         "The story's branch has not been confirmed on GitHub. Push the reviewed version first.",
       );
-    const value = JSON.parse(answer.body) as { object?: { type?: string; sha?: string } };
-    if (value.object?.type !== "commit" || !/^[0-9a-f]{40,64}$/.test(value.object.sha ?? ""))
-      throw new ForgeError("refused", "GitHub did not confirm the branch's code version.");
-    return value.object.sha as string;
+    const sha = refCommit(answer.body);
+    if (!sha) throw new ForgeError("refused", "GitHub did not confirm the branch's code version.");
+    return sha;
   }
 
   async updateChangeBody(change: ForgeChange, body: string, title?: string): Promise<void> {
@@ -647,7 +673,10 @@ export class GitHubForge implements Forge {
   ): Promise<{ items: T[]; complete: boolean }> {
     const items: T[] = [];
     for (let page = 1; page <= MAX_CHECK_PAGES; page++) {
-      const answer = await this.request("GET", `${path}?per_page=100&page=${page}`);
+      const answer = await this.request(
+        "GET",
+        `${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`,
+      );
       const listed = itemsOf(answer);
       items.push(...listed);
       const total = (answer as { total_count?: number } | null)?.total_count;
@@ -1570,6 +1599,20 @@ function numbered(change: ForgeChange): number {
     throw new ForgeError("unsupported", `${change.branch} has no pull request number on GitHub`);
   }
   return change.number;
+}
+
+/** The commit a branch read's answer names, or undefined when it names none. */
+function refCommit(body: string): string | undefined {
+  let value: { object?: { type?: string; sha?: string } } | null;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  const object = value?.object;
+  return object?.type === "commit" && /^[0-9a-f]{40,64}$/.test(object.sha ?? "")
+    ? object.sha
+    : undefined;
 }
 
 function changeWriteError(status: number, operation: string, body: string): ForgeWriteError {

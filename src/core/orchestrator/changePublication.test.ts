@@ -1210,34 +1210,50 @@ describe("the change delivery and the sign-in where the project lives", () => {
   });
 
   // Regression: a contribution its fork already holds was refused with 404 and the crewmate told to push again.
+  // Review: the limit is a possible cause, a draft alone is no reason to wait, and an unread list rules nothing out.
+  const pull = (number: number, draft: boolean) => ({
+    number,
+    url: `https://github.com/x/y/pull/${number}`,
+    draft,
+  });
   it.each([
     {
-      open: [{ number: 801, url: "https://github.com/x/y/pull/801", draft: false }],
-      next: "Report a wait on those pull requests and call open_change again once one of them merges or closes",
+      reading: "a pull request ready for review",
+      open: { pulls: [pull(801, false), pull(603, true)], complete: true },
+      next: "Your open pull requests there that are ready for review may hold the project's limit on open pull requests: report a wait on them",
     },
-    { open: [], next: "Report this as a blocker." },
-    { open: undefined, next: "Read your open pull requests there with github_read" },
-  ])(
-    "never sends a refused contribution its fork holds back to push ($next)",
-    async ({ open, next }) => {
-      const forge = new FakeForge();
-      forge.change = null;
-      forge.fail.openChange = new ForgeContributionRefused(
-        "GitHub answered 404 when opening the pull request. Nothing was written. Not Found",
-        open,
-      );
-      const { tasks, repos, service } = setup({ forge });
-      await insertDirectPrTask(tasks, repos);
-      const text = await service.publication.open("ab12cd34", {
-        title: "fix: correct title",
-        body: "b",
-      });
-      expect(text).toContain("Pushing again changes nothing.");
-      expect(text).toContain(next);
-      expect(text).not.toContain("Push your branch first");
-      expect(forge.calls.filter((call) => call.startsWith("openChange"))).toHaveLength(1);
+    {
+      reading: "only a draft",
+      open: { pulls: [pull(603, true)], complete: true },
+      next: "None of your open pull requests there is ready for review, so the limit explains the refusal only where the project counts drafts: report this as a blocker.",
     },
-  );
+    {
+      reading: "a partial list with only drafts",
+      open: { pulls: [pull(603, true)], complete: false },
+      next: "Read with github_read what this answer could not before anything else: push only if your fork does not hold the branch",
+    },
+    {
+      reading: "nothing read",
+      open: undefined,
+      next: "Read with github_read what this answer could not before anything else: push only if your fork does not hold the branch",
+    },
+  ])("never sends a refused contribution back to push on $reading", async ({ open, next }) => {
+    const forge = new FakeForge();
+    forge.change = null;
+    forge.fail.openChange = new ForgeContributionRefused(
+      "GitHub answered 404 when opening the pull request. Nothing was written. Not Found",
+      open,
+    );
+    const { tasks, repos, service } = setup({ forge });
+    await insertDirectPrTask(tasks, repos);
+    const text = await service.publication.open("ab12cd34", {
+      title: "fix: correct title",
+      body: "b",
+    });
+    expect(text).toContain(next);
+    expect(text).not.toContain("Push your branch first");
+    expect(forge.calls.filter((call) => call.startsWith("openChange"))).toHaveLength(1);
+  });
 
   it("says in the feed that the host refused the change, and asks for write access", async () => {
     const forge = new FakeForge();
