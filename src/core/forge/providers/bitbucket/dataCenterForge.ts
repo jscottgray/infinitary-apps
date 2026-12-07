@@ -405,16 +405,19 @@ export class DataCenterForge implements Forge {
           "not-found",
           `The story's branch has not been confirmed on ${this.place}. Push the reviewed version first.`,
         );
+      // As the gateway's pages (dataCenterNextLink): only a whole number past this page moves on.
+      const next = read.nextPageStart;
       if (
         read.isLastPage !== false ||
-        typeof read.nextPageStart !== "number" ||
-        read.nextPageStart <= start
+        typeof next !== "number" ||
+        !Number.isSafeInteger(next) ||
+        next <= start
       )
         throw new ForgeError(
           "refused",
           `${this.place} named no next page of its branches, ${unknown}`,
         );
-      start = read.nextPageStart;
+      start = next;
     }
     throw new ForgeError(
       "refused",

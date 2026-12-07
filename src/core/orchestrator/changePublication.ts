@@ -1106,8 +1106,9 @@ export class ChangePublication {
     // INF-497: nothing was sent, or what the host shows; the words carry the current text.
     if (caught instanceof PresentationAroundError) return message;
     const place = forge.place ?? "the project's host";
-    // Only a write the host refused asks for write access or a push: a read
-    // before it, such as the pushed branch's, sent nothing and says its own words.
+    // Only a write the host refused gets this write-access or push advice. A read
+    // before it, such as the pushed branch's, sent nothing and says its own words,
+    // which ask for a push only for a branch confirmed missing or at another version.
     if (caught instanceof ForgeWriteError && caught.failure === "permission") {
       this.options.onNote?.(
         `${place} did not allow the change on ${repo?.name ?? record.title} - ask its owner for write access.`,

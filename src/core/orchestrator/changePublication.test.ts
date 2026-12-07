@@ -13,7 +13,7 @@ import {
   insertTask,
   setup,
 } from "../../../tests/helpers/prCiHarness";
-import { saved } from "../../../tests/helpers/savedStory";
+import { repaired, saved } from "../../../tests/helpers/savedStory";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { seedDelivery } from "../../../tests/helpers/taskDelivery";
 import type { Batches } from "../batches/batches";
@@ -1007,31 +1007,49 @@ describe("the change delivery and the sign-in where the project lives", () => {
     expect(String(onNote.mock.calls[0]?.[0])).toContain("ask its owner for write access");
   });
 
-  // Only a write the host refused asks for write access or a push; a read before it sent nothing.
+  // A read before the write sent nothing: open_change answers in its words, which ask for a
+  // push only when the branch is confirmed missing or at another version than the story's.
+  const forbidden =
+    "GitLab answered 403 to GET /projects/group%2Fmeter/repository/branches/fm%2Ftask-ab12cd34: 403 Forbidden";
+  const unconfirmed = "GitLab did not confirm the branch's code version.";
+  const missing =
+    "The story's branch has not been confirmed on GitLab. Push the reviewed version first.";
   it.each([
-    new ForgeError(
-      "permission",
-      "GitLab answered 403 to GET /projects/group%2Fmeter/repository/branches/fm%2Ftask-ab12cd34: 403 Forbidden",
-    ),
-    new ForgeError("refused", "GitLab did not confirm the branch's code version."),
-  ])(
-    "answers a pushed branch read failing as $failure with its words, asking for no write access or push",
-    async (failed) => {
-      const at = await saved("gitlab");
-      const read = vi.fn(() => Promise.reject(failed));
-      Object.assign(at.forge, { branchHead: read });
-      at.bringBranchHome.mockResolvedValue("");
-      at.readHead.mockResolvedValue(at.story.head);
-      const text = await at.service.publication.open("ab12cd34", {
-        title: "feat: share the story",
-        presentation: at.story.revision,
-      });
-      expect(read).toHaveBeenCalled();
-      expect(text).toBe(`Could not open the pull request: ${failed.message}`);
-      expect(at.update).not.toHaveBeenCalled();
-      expect(at.forge.calls.filter((call) => call.startsWith("openChange"))).toEqual([]);
+    {
+      reading: "is refused",
+      read: () => Promise.reject(new ForgeError("permission", forbidden)),
+      words: forbidden,
     },
-  );
+    {
+      reading: "names no commit",
+      read: () => Promise.reject(new ForgeError("refused", unconfirmed)),
+      words: unconfirmed,
+    },
+    {
+      reading: "is not there",
+      read: () => Promise.reject(new ForgeError("not-found", missing)),
+      words: missing,
+    },
+    {
+      reading: "is at another version",
+      read: async () => repaired,
+      words: "The pushed code does not match this story. Push the reviewed version first.",
+    },
+  ])("answers a pushed branch that $reading in the read's words, opening nothing", async (row) => {
+    const at = await saved("gitlab");
+    const read = vi.fn((): Promise<string> => row.read());
+    Object.assign(at.forge, { branchHead: read });
+    at.bringBranchHome.mockResolvedValue("");
+    at.readHead.mockResolvedValue(at.story.head);
+    const text = await at.service.publication.open("ab12cd34", {
+      title: "feat: share the story",
+      presentation: at.story.revision,
+    });
+    expect(read).toHaveBeenCalled();
+    expect(text).toBe(`Could not open the pull request: ${row.words}`);
+    expect(at.update).not.toHaveBeenCalled();
+    expect(at.forge.calls.filter((call) => call.startsWith("openChange"))).toEqual([]);
+  });
 
   it("opens the branch as a proposed change and records it once", async () => {
     const forge = new FakeForge();

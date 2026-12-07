@@ -414,6 +414,27 @@ describe("Bitbucket Data Center pull requests", () => {
       failure: "refused",
       reads: 1,
     },
+    // The page at that place says last without the branch: following it would call the branch missing.
+    {
+      reading: "a next page that is not a whole number",
+      pages: [
+        () => Response.json({ values: [otherBranch], isLastPage: false, nextPageStart: 100.5 }),
+        () => Response.json({ values: [], isLastPage: true }),
+      ],
+      starts: [0, 100.5],
+      failure: "refused",
+      reads: 1,
+    },
+    {
+      reading: "a next page past the whole numbers JSON keeps exact",
+      pages: [
+        () => Response.json({ values: [otherBranch], isLastPage: false, nextPageStart: 2 ** 53 }),
+        () => Response.json({ values: [], isLastPage: true }),
+      ],
+      starts: [0, 2 ** 53],
+      failure: "refused",
+      reads: 1,
+    },
     {
       reading: "more pages than the app reads",
       pages: Array.from(
@@ -431,7 +452,9 @@ describe("Bitbucket Data Center pull requests", () => {
     { reading: "a 404 for its branch list", pages: [noRepository], failure: "refused", reads: 1 },
   ])("reads a branch answering $reading as $failure", async (read) => {
     const { fetcher, calls } = server(
-      Object.fromEntries(read.pages.map((page, index) => [branchPage(index * 100), page])),
+      Object.fromEntries(
+        read.pages.map((page, index) => [branchPage(read.starts?.[index] ?? index * 100), page]),
+      ),
     );
     await expect(forgeWith(fetcher).branchHead("inf/export")).rejects.toMatchObject({
       failure: read.failure,
