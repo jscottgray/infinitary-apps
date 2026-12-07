@@ -1424,8 +1424,8 @@ export class Batches {
     try {
       return await forge.branchHead(branch);
     } catch (caught) {
-      // The host's refusal is its answer for a branch that is gone.
-      if (caught instanceof ForgeError && caught.failure === "refused") return undefined;
+      // Only the host's word that the branch is not there says it is gone.
+      if (caught instanceof ForgeError && caught.failure === "not-found") return undefined;
       throw caught;
     }
   }

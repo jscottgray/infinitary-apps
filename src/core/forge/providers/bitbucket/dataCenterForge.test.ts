@@ -362,6 +362,17 @@ describe("Bitbucket Data Center pull requests", () => {
     expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 
+  // Only a branch list without the branch says it is not there; an answer that lists nothing leaves it unread.
+  it.each([
+    { reading: "a list without it", list: { values: [], isLastPage: true }, failure: "not-found" },
+    { reading: "no list", list: {}, failure: "transient" },
+  ])("reads a branch answering $reading as $failure", async (read) => {
+    const { fetcher } = server({ [`GET ${REPO}/branches`]: () => Response.json(read.list) });
+    await expect(forgeWith(fetcher).branchHead("inf/export")).rejects.toMatchObject({
+      failure: read.failure,
+    });
+  });
+
   it("reads the server's refusal of an older version as nothing merged", async () => {
     const { fetcher } = server({
       [`GET ${REPO}/pull-requests/7`]: () => Response.json(pullRequest()),

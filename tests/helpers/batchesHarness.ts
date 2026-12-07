@@ -284,7 +284,7 @@ function standInHost(ways: MergeWays) {
       host.duringBranchRead = undefined;
       during?.();
       const head = host.branches.get(branch);
-      if (!head) throw new ForgeError("refused", `GitHub has no branch ${branch}.`);
+      if (!head) throw new ForgeError("not-found", `GitHub has no branch ${branch}.`);
       return head;
     },
     updateChangeBody: async (change: ForgeChange, body: string, title?: string) => {

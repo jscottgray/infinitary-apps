@@ -458,15 +458,24 @@ describe("GitLabForge", () => {
       expect(new URL(String(fetcher.mock.calls[0]?.[0])).pathname).toBe(
         `/api/v4${PROJECT}/repository/branches/fm%2Ftask-1`,
       );
-      await expect(forge.branchHead("missing")).rejects.toMatchObject({ failure: "refused" });
+      await expect(forge.branchHead("missing")).rejects.toMatchObject({ failure: "not-found" });
     });
 
-    // Review: a branch read that failed was taken as a missing branch and sent back to push.
-    it("keeps a branch read GitLab failed apart from a missing branch", async () => {
-      const { forge } = forgeAnswering(() =>
-        Response.json({ message: "502 Bad Gateway" }, { status: 502 }),
-      );
-      await expect(forge.branchHead("fm/task-1")).rejects.toMatchObject({ failure: "transient" });
+    // Only GitLab's 404 says the branch is not there; any other answer leaves it unread.
+    it.each([
+      {
+        reading: "a 502",
+        answer: () => Response.json({ message: "502 Bad Gateway" }, { status: 502 }),
+        failure: "transient",
+      },
+      {
+        reading: "a branch with no commit",
+        answer: () => Response.json({ name: "fm/task-1", commit: null }),
+        failure: "refused",
+      },
+    ])("keeps a branch read answering $reading apart from a missing branch", async (read) => {
+      const { forge } = forgeAnswering(read.answer);
+      await expect(forge.branchHead("fm/task-1")).rejects.toMatchObject({ failure: read.failure });
     });
 
     // INF-290 F5: an upload's 401 is read the way the client reads every other 401.

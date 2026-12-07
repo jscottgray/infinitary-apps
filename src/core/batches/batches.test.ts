@@ -17,6 +17,7 @@ import {
   type StandInPull,
   setup,
 } from "../../../tests/helpers/batchesHarness";
+import { ForgeError } from "../forge";
 import { BATCH_WORDS } from "./batches";
 import { LEFT_OUT_WORDS } from "./combine";
 import type { LinePlace } from "./line";
@@ -723,6 +724,31 @@ describe("merging a batch of several", () => {
       branch: "infinitary-batch/3fa9c1d2",
       head: moved.open().head,
     });
+  });
+
+  // Only the host's word that the branch is not there says it is gone: a read the host did
+  // not confirm stops the pass, and the next pass reads again instead of combining over it.
+  it("reads the batch branch again when the host does not confirm its version, combining nothing", async () => {
+    const home = await batchOfTwo();
+    home.host.report([failed("unit-tests")]);
+    await home.pass();
+    home.host.trails = true;
+    await home.batches.answer(REPO, { action: "try-again", head: home.open().head });
+    const pushed = home.open().head;
+    const pushes = home.heard.pushes.length;
+    home.host.duringBranchRead = () => {
+      throw new ForgeError("refused", "GitHub did not confirm the branch's code version.");
+    };
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await home.pass();
+    await home.pass();
+    const said = warned.mock.calls.map(([words]) => String(words));
+    warned.mockRestore();
+    expect(home.heard.pushes).toHaveLength(pushes);
+    expect(home.open().head).toBe(pushed);
+    expect(said).toContainEqual(
+      expect.stringContaining("GitHub did not confirm the branch's code version."),
+    );
   });
 
   it("combines again onto the moved default branch when the host reads the batch behind", async () => {

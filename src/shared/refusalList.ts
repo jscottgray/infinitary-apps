@@ -6,12 +6,14 @@ export const REFUSAL_LIST_CAP = 10;
 /**
  * Formats a non-empty list of valid names for a tool refusal.
  * Short lists print every item; long lists print the count, the first names
- * and the read that lists the rest.
+ * and the read that lists the rest. `counted` says what the count is, so a
+ * list read only in part never calls its count the total.
  */
 export function formatRefusalList(
   items: readonly string[],
   readRest?: string,
   cap = REFUSAL_LIST_CAP,
+  counted = "total",
 ): string {
   if (items.length <= cap) return items.join(", ");
   const shown = items.slice(0, cap).join(", ");
@@ -19,9 +21,9 @@ export function formatRefusalList(
   const total = servedNumber(items.length);
   return readRest
     ? // i18n-exempt: refusal text served to an agent, never shown to a person
-      `${total} total, first ${servedNumber(cap)}: ${shown} (${rest} more; ${readRest})`
+      `${total} ${counted}, first ${servedNumber(cap)}: ${shown} (${rest} more; ${readRest})`
     : // i18n-exempt: refusal text served to an agent, never shown to a person
-      `${total} total, first ${servedNumber(cap)}: ${shown} (${rest} more)`;
+      `${total} ${counted}, first ${servedNumber(cap)}: ${shown} (${rest} more)`;
 }
 
 /** Refusal when `close` names an unknown card: lists only the caller's own open cards. */

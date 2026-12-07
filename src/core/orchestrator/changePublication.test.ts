@@ -13,6 +13,7 @@ import {
   insertTask,
   setup,
 } from "../../../tests/helpers/prCiHarness";
+import { saved } from "../../../tests/helpers/savedStory";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { seedDelivery } from "../../../tests/helpers/taskDelivery";
 import type { Batches } from "../batches/batches";
@@ -1006,6 +1007,32 @@ describe("the change delivery and the sign-in where the project lives", () => {
     expect(String(onNote.mock.calls[0]?.[0])).toContain("ask its owner for write access");
   });
 
+  // Only a write the host refused asks for write access or a push; a read before it sent nothing.
+  it.each([
+    new ForgeError(
+      "permission",
+      "GitLab answered 403 to GET /projects/group%2Fmeter/repository/branches/fm%2Ftask-ab12cd34: 403 Forbidden",
+    ),
+    new ForgeError("refused", "GitLab did not confirm the branch's code version."),
+  ])(
+    "answers a pushed branch read failing as $failure with its words, asking for no write access or push",
+    async (failed) => {
+      const at = await saved("gitlab");
+      const read = vi.fn(() => Promise.reject(failed));
+      Object.assign(at.forge, { branchHead: read });
+      at.bringBranchHome.mockResolvedValue("");
+      at.readHead.mockResolvedValue(at.story.head);
+      const text = await at.service.publication.open("ab12cd34", {
+        title: "feat: share the story",
+        presentation: at.story.revision,
+      });
+      expect(read).toHaveBeenCalled();
+      expect(text).toBe(`Could not open the pull request: ${failed.message}`);
+      expect(at.update).not.toHaveBeenCalled();
+      expect(at.forge.calls.filter((call) => call.startsWith("openChange"))).toEqual([]);
+    },
+  );
+
   it("opens the branch as a proposed change and records it once", async () => {
     const forge = new FakeForge();
     forge.change = null;
@@ -1209,9 +1236,8 @@ describe("the change delivery and the sign-in where the project lives", () => {
     }
   });
 
-  // Regression: a contribution its fork already holds was refused with 404 and the crewmate told to push again.
-  // Review: the limit is a possible cause, a wait needs the project's word that it applies, a
-  // draft alone is no reason to wait, and an unread list or draft state rules nothing out.
+  // The 404 may be the open pull request limit, which applies only where the project says
+  // so; a list or draft state the read did not finish rules nothing out.
   const pull = (number: number, draft: boolean | undefined) => ({
     number,
     url: `https://github.com/x/y/pull/${number}`,
@@ -1229,6 +1255,16 @@ describe("the change delivery and the sign-in where the project lives", () => {
       reading: "a pull request ready for review on a partial list",
       open: { pulls: [pull(801, false)], complete: false },
       next: `This answer cannot tell whether a limit applies: ${conditionalWait}`,
+    },
+    {
+      reading: "no open pull requests",
+      open: { pulls: [], complete: true },
+      next: "You have no open pull requests there, so a limit on open pull requests does not explain the refusal: report this as a blocker.",
+    },
+    {
+      reading: "no open pull requests on a partial list",
+      open: { pulls: [], complete: false },
+      next: `Read with github_read what this answer could not before anything else: push only if your fork does not hold the branch, and ${conditionalWait}`,
     },
     {
       reading: "only a draft",
@@ -1271,9 +1307,10 @@ describe("the change delivery and the sign-in where the project lives", () => {
   it("says in the feed that the host refused the change, and asks for write access", async () => {
     const forge = new FakeForge();
     forge.change = null;
-    forge.fail.openChange = new ForgeError(
+    forge.fail.openChange = new ForgeWriteError(
+      "failed",
       "permission",
-      "GitHub answered 403 to POST /repos/x/y/pulls",
+      "GitHub answered 403 when opening the pull request. Nothing was written.",
     );
     const notes: string[] = [];
     const { tasks, repos, service } = setup({ forge, onNote: (text) => notes.push(text) });

@@ -78,7 +78,7 @@ export class BatchHostForge extends FakeForge {
     this.calls.push(`branchHead ${branch}`);
     if (!this.pushed)
       throw new ForgeError(
-        "refused",
+        "not-found",
         "The story's branch has not been confirmed on GitHub. Push the reviewed version first.",
       );
     return this.pushed;

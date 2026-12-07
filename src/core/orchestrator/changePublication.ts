@@ -1106,7 +1106,9 @@ export class ChangePublication {
     // INF-497: nothing was sent, or what the host shows; the words carry the current text.
     if (caught instanceof PresentationAroundError) return message;
     const place = forge.place ?? "the project's host";
-    if (caught instanceof ForgeError && caught.failure === "permission") {
+    // Only a write the host refused asks for write access or a push: a read
+    // before it, such as the pushed branch's, sent nothing and says its own words.
+    if (caught instanceof ForgeWriteError && caught.failure === "permission") {
       this.options.onNote?.(
         `${place} did not allow the change on ${repo?.name ?? record.title} - ask its owner for write access.`,
         record.id,
@@ -1120,13 +1122,15 @@ export class ChangePublication {
       // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
       const next = pulls.some((pull) => pull.draft === false)
         ? `This answer cannot tell whether a limit applies: ${wait}`
-        : caught.open?.complete && pulls.every((pull) => pull.draft === true)
-          ? "None of your open pull requests there is ready for review, so the limit explains the refusal only where the project counts drafts: report this as a blocker."
-          : `Read with ${appTool("github_read")} what this answer could not before anything else: push only if your fork does not hold the branch, and ${wait}`;
+        : caught.open?.complete && pulls.length === 0
+          ? "You have no open pull requests there, so a limit on open pull requests does not explain the refusal: report this as a blocker."
+          : caught.open?.complete && pulls.every((pull) => pull.draft === true)
+            ? "None of your open pull requests there is ready for review, so the limit explains the refusal only where the project counts drafts: report this as a blocker."
+            : `Read with ${appTool("github_read")} what this answer could not before anything else: push only if your fork does not hold the branch, and ${wait}`;
       // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
       return `${place} refused to open the change: ${message}. ${next}`;
     }
-    if (caught instanceof ForgeError && caught.failure === "refused") {
+    if (caught instanceof ForgeWriteError && caught.failure === "refused") {
       return `${place} refused to open the change: ${message}. Push your branch first (git push) if you have not, then call ${appTool("open_change")} again.`;
     }
     return `Could not open the pull request: ${message}`;

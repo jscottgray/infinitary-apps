@@ -366,10 +366,13 @@ export class DataCenterForge implements Forge {
     const listed = await this.read<{ values?: RefJson[] } | null>(
       `${repositoryPath}/branches?filterText=${encodeURIComponent(branch)}&boostMatches=true&limit=25`,
     );
-    const found = listed?.values?.find((ref) => ref.id === `refs/heads/${branch}`);
+    const values = listed?.values;
+    // A list Data Center did not give leaves the branch unread, never missing.
+    if (!Array.isArray(values)) throw unreadableError(this.place, "its branches");
+    const found = values.find((ref) => ref.id === `refs/heads/${branch}`);
     if (!found)
       throw new ForgeError(
-        "refused",
+        "not-found",
         `The story's branch has not been confirmed on ${this.place}. Push the reviewed version first.`,
       );
     const sha = found.latestCommit;

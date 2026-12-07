@@ -276,7 +276,7 @@ export class GitLabForge implements Forge {
       // read that failed stays its own failure, never a pushed branch sent back.
       if (!(caught instanceof ForgeError && caught.failure === "not-found")) throw caught;
       throw new ForgeError(
-        "refused",
+        "not-found",
         `The story's branch has not been confirmed on ${this.place}. Push the reviewed version first.`,
       );
     }

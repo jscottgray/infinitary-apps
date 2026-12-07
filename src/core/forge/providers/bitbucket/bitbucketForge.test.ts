@@ -884,6 +884,16 @@ describe("a Bitbucket Cloud contribution from a fork", () => {
     expect(sent.some((request) => request.method === "POST")).toBe(false);
   });
 
+  // Only Bitbucket's 404 says the branch is not there; an answer naming no commit leaves it unread.
+  it.each([
+    { reading: "a 404", answer: undefined, failure: "not-found" },
+    { reading: "a branch with no commit", answer: () => Response.json({}), failure: "refused" },
+  ])("reads a branch answering $reading as $failure", async (read) => {
+    const path = `GET ${REPO}/refs/branches/${encodeURIComponent(BRANCH)}?fields=target.hash`;
+    const { forge } = standIn(read.answer ? { [path]: read.answer } : {});
+    await expect(forge.branchHead(BRANCH)).rejects.toMatchObject({ failure: read.failure });
+  });
+
   it("opens the pull request here from the fork, and reads its branch and checks in the fork", async () => {
     const source = { id: forkNumber, fullName: "jo-field/field-notes" };
     const forkHead = { ...pullRequest({}) };

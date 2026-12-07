@@ -1303,12 +1303,12 @@ describe("shared story delivery boundaries", () => {
       expect(opens(at)).toBe(0);
     });
 
-    // Review: a branch read that failed was answered as an unpushed branch and sent back to push.
     const unread = `GitHub answered 502 to the branch read, so whether ${phone} is pushed there is not known.`;
+    const unconfirmed = "GitHub did not confirm the branch's code version.";
     it.each([
       {
         reading: "is not there",
-        failed: new ForgeError("refused", "The story's branch has not been confirmed on GitHub."),
+        failed: new ForgeError("not-found", "The story's branch has not been confirmed on GitHub."),
         missing: `${phone} is not pushed where the project lives. Push it (git push).`,
         by: "crewmate",
       },
@@ -1316,6 +1316,12 @@ describe("shared story delivery boundaries", () => {
         reading: "could not be read",
         failed: new ForgeError("transient", unread),
         missing: unread,
+        by: "app",
+      },
+      {
+        reading: "names no commit",
+        failed: new ForgeError("refused", unconfirmed),
+        missing: unconfirmed,
         by: "app",
       },
     ])("stops at the push when the branch $reading, asking for a push only then", async (read) => {

@@ -4,7 +4,7 @@ import { settingFrom } from "@shared/envSettings";
 import { branchComparePage, forgePlace, GITHUB_COM, isGitHubEnterpriseCloud } from "@shared/forge";
 import { notSignedInText } from "@shared/forges";
 import type { PullReviewer } from "@shared/pullReview";
-import { formatRefusalList } from "@shared/refusalList";
+import { formatRefusalList, REFUSAL_LIST_CAP } from "@shared/refusalList";
 import type { NamingRule } from "../../../../shared/runbooks";
 import { requestAbort } from "../../../session/requestLimit";
 import { requireNamed } from "../../../workspace/naming";
@@ -459,7 +459,7 @@ export class GitHubForge implements Forge {
     const refused = changeWriteError(404, "opening the pull request", body);
     const nothing = refused.message.replace(/\.$/, "");
     const head = await this.branchHead(branch).catch((caught: unknown) => caught);
-    if (head instanceof ForgeError && head.failure === "refused") return refused;
+    if (head instanceof ForgeError && head.failure === "not-found") return refused;
     if (typeof head !== "string")
       return new ForgeContributionRefused(
         // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
@@ -480,7 +480,12 @@ export class GitHubForge implements Forge {
         ? `Your open pull requests on ${project} could not be read`
         : `Your sign-in's open pull requests on ${project}${read.open.complete ? "" : `, as far as GET ${read.list} was read`}: ${
             listed.length > 0
-              ? formatRefusalList(listed, `GET ${read.list} lists the rest`)
+              ? formatRefusalList(
+                  listed,
+                  `GET ${read.list} lists the rest`,
+                  REFUSAL_LIST_CAP,
+                  read.open.complete ? "total" : "read so far",
+                )
               : "none"
           }`
     }. ${OPEN_PULLS_REFUSAL_WORDS}`;
@@ -499,31 +504,41 @@ export class GitHubForge implements Forge {
     const list = `${this.repoPath()}/issues?creator=${encodeURIComponent(login)}&state=open`;
     const pulls: OpenPullsOfSignIn["pulls"][number][] = [];
     let path: string | null = `${list}&per_page=100`;
-    for (let reads = 0; path && reads < MAX_CHECK_PAGES; reads++) {
-      let answer: ForgeApiResponse;
-      try {
-        answer = await this.apiCall("GET", path);
-      } catch (caught) {
-        if (!(caught instanceof OversizedAnswer)) throw caught;
-        const smaller = smallerPage(path, caught, GITHUB_DEFAULT_PER_PAGE);
-        if ("refused" in smaller)
-          throw new ForgeError("refused", `${caught.message} ${smaller.refused}`);
-        path = smaller.path;
-        continue;
+    let pages = 0;
+    let complete = false;
+    try {
+      for (let reads = 0; path && reads < MAX_CHECK_PAGES; reads++) {
+        let answer: ForgeApiResponse;
+        try {
+          answer = await this.apiCall("GET", path);
+        } catch (caught) {
+          if (!(caught instanceof OversizedAnswer)) throw caught;
+          const smaller = smallerPage(path, caught, GITHUB_DEFAULT_PER_PAGE);
+          if ("refused" in smaller)
+            throw new ForgeError("refused", `${caught.message} ${smaller.refused}`);
+          path = smaller.path;
+          continue;
+        }
+        const page: unknown = answer.status === 200 ? JSON.parse(answer.body) : undefined;
+        if (!Array.isArray(page))
+          throw new ForgeError("refused", `GitHub answered ${answer.status} with no issue list.`);
+        pages++;
+        for (const item of page as IssueJson[])
+          if (item.pull_request && typeof item.number === "number")
+            pulls.push({
+              number: item.number,
+              url: item.html_url ?? "",
+              draft: typeof item.draft === "boolean" ? item.draft : undefined,
+            });
+        path = nextPagePath(answer.link, this.base, this.apiProject());
+        // A next page named where the gateway does not read leaves the list partial.
+        complete = path === null && !/rel="next"/.test(answer.link ?? "");
       }
-      const page: unknown = answer.status === 200 ? JSON.parse(answer.body) : undefined;
-      if (!Array.isArray(page))
-        throw new ForgeError("refused", `GitHub answered ${answer.status} with no issue list.`);
-      for (const item of page as IssueJson[])
-        if (item.pull_request && typeof item.number === "number")
-          pulls.push({
-            number: item.number,
-            url: item.html_url ?? "",
-            draft: typeof item.draft === "boolean" ? item.draft : undefined,
-          });
-      path = nextPagePath(answer.link, this.base, this.apiProject());
+    } catch (caught) {
+      // A later page that failed keeps the pull requests already read, as a partial list.
+      if (pages === 0) throw caught;
     }
-    return { open: { pulls, complete: path === null }, list };
+    return { open: { pulls, complete }, list };
   }
 
   private checkReads(change: ForgeChange): GitHubChecks {
@@ -577,8 +592,8 @@ export class GitHubForge implements Forge {
 
   /**
    * Only GitHub's 404 says the branch is not there, the one answer that asks
-   * for a push; any other failed read leaves it unknown, as a sign-in or a
-   * transient failure, so no caller sends a pushed branch back to be pushed.
+   * for a push (`not-found`); any other failed or unconfirmed read leaves it
+   * unknown, so no caller sends a pushed branch back to be pushed.
    */
   private async readBranchHead(branch: string, project: string): Promise<string> {
     const answer = await this.apiCall(
@@ -587,7 +602,7 @@ export class GitHubForge implements Forge {
     );
     if (answer.status === 404)
       throw new ForgeError(
-        "refused",
+        "not-found",
         "The story's branch has not been confirmed on GitHub. Push the reviewed version first.",
       );
     // i18n-exempt: served to the crewmate in the tools that read a pushed branch, never shown to a person

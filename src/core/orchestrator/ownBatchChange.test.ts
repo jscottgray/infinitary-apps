@@ -223,6 +223,7 @@ describe("a change of a project that gets batches of the person's own", () => {
     const at = home();
     at.forge.pushed = null;
     const run = await at.service.checks.run(TASK, "crewmate");
+    expect(run.text).toContain("overall: no-pr");
     expect(run.checked).toBeUndefined();
     expect(at.forge.calls.filter((call) => call.startsWith("checks"))).toEqual([]);
   });

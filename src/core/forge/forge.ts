@@ -333,7 +333,11 @@ export class ForgeWriteError extends ForgeError {
 export type OpenPullsOfSignIn = {
   /** `draft` is undefined where the list did not say, so a pull request is never ready by default. */
   pulls: readonly { number: number; url: string; draft: boolean | undefined }[];
-  /** False when the read stopped at its page bound, so pull requests past it are not known. */
+  /**
+   * False when the read stopped before the list's end, at its page bound, at
+   * a page it could not read or at a next page it does not follow, so pull
+   * requests past it are not known.
+   */
   complete: boolean;
 };
 
@@ -508,7 +512,11 @@ export interface Forge {
    * matches too; it is the change's own title, and GitLab keeps a draft's marker before it.
    */
   updateChangeBody?(change: ForgeChange, body: string, title?: string): Promise<void>;
-  /** Read the pushed branch before opening a story-bound change. */
+  /**
+   * Read the pushed branch before opening a story-bound change. Rejects with
+   * `not-found` only where the host says the branch is not there, the one
+   * answer that asks for a push; any other failure leaves it unread.
+   */
   branchHead?(branch: string): Promise<string>;
   /**
    * The page that shows what the pushed branch adds to the branch work goes

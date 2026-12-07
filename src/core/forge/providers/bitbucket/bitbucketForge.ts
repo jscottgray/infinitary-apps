@@ -317,9 +317,10 @@ export class BitbucketForge implements Forge {
         `${this.sourcePath()}/refs/branches/${encodeURIComponent(branch)}?fields=target.hash`,
       );
     } catch (caught) {
-      if (caught instanceof ForgeError && caught.failure !== "not-found") throw caught;
+      // Only Bitbucket's 404 says the branch is not there and asks for a push.
+      if (!(caught instanceof ForgeError && caught.failure === "not-found")) throw caught;
       throw new ForgeError(
-        "refused",
+        "not-found",
         `The story's branch has not been confirmed on ${this.place}. Push the reviewed version first.`,
       );
     }

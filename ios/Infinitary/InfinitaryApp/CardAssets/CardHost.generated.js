@@ -189788,17 +189788,17 @@ ${FRAME_KEYBOARD_SCRIPT}
     return result;
   }
   const REFUSAL_LIST_CAP = 10;
-  function formatRefusalList(items, readRest, cap = REFUSAL_LIST_CAP) {
+  function formatRefusalList(items, readRest, cap = REFUSAL_LIST_CAP, counted = "total") {
     if (items.length <= cap) return items.join(", ");
     const shown = items.slice(0, cap).join(", ");
     const rest = servedNumber(items.length - cap);
     const total = servedNumber(items.length);
     return readRest ? (
       // i18n-exempt: refusal text served to an agent, never shown to a person
-      `${total} total, first ${servedNumber(cap)}: ${shown} (${rest} more; ${readRest})`
+      `${total} ${counted}, first ${servedNumber(cap)}: ${shown} (${rest} more; ${readRest})`
     ) : (
       // i18n-exempt: refusal text served to an agent, never shown to a person
-      `${total} total, first ${servedNumber(cap)}: ${shown} (${rest} more)`
+      `${total} ${counted}, first ${servedNumber(cap)}: ${shown} (${rest} more)`
     );
   }
   const TRADEOFF_LEVELS = ["low", "medium", "high"];
