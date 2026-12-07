@@ -60,7 +60,7 @@ export const BATCH_OPEN_WORDS = {
   around:
     "This change has no pull request of its own: it merges in this project's batch, so there are no words around its story to change. Pass presentation alone.",
   /** A confirm that restarts a passed early run with the same files (INF-8069 / INF-9435). */
-  // i18n-exempt: served to the crewmate in open_change's answer, never shown to a person
+  // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
   replacesPassedTrial: (head: string, cause: "words" | "version" = "words", version?: string) =>
     cause === "version"
       ? `Note: this restarts the passed early run at ${head} with the same files, because it confirms a new commit instead of ${version ?? "the earlier version"}. Keeping the earlier commit keeps that passed run.`
@@ -1114,12 +1114,14 @@ export class ChangePublication {
       return `${place} did not allow opening the change: ${message}. Report this as a blocker: the captain needs write access to the project there.`;
     }
     if (caught instanceof ForgeContributionRefused) {
+      // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
       const next =
         caught.open === undefined
           ? `Read your open pull requests there with ${appTool("github_read")}: if they explain the refusal, report a wait on them, or else report this as a blocker.`
           : caught.open.length === 0
             ? "Report this as a blocker."
             : `Report a wait on those pull requests and call ${appTool("open_change")} again once one of them merges or closes, or once the project's maintainers lift the limit for this account.`;
+      // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
       return `${place} refused to open the change: ${message}. Pushing again changes nothing. ${next}`;
     }
     if (caught instanceof ForgeError && caught.failure === "refused") {

@@ -155,6 +155,10 @@ type PullStateJson = PullJson & {
   user?: { login?: string } | null;
 };
 
+// i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
+const OPEN_PULLS_REFUSAL_WORDS =
+  "GitHub gives this same 404 when the project's limit on open pull requests for accounts without write access is reached, and only the project's admins can read that limit";
+
 /** An item of a project's issue list: a pull request carries `pull_request`. */
 type IssueJson = {
   number?: number;
@@ -443,15 +447,14 @@ export class GitHubForge implements Forge {
     if (!fork || !head) return refused;
     const project = `${this.location.owner}/${this.location.name}`;
     const open = await this.openPullsOfSignIn().catch(() => undefined);
-    const pushed = `${fork} holds ${branch} at ${head}`;
-    const limit =
-      "GitHub gives this same 404 when the project's limit on open pull requests for accounts without write access is reached, and only the project's admins can read that limit";
-    const words =
+    // i18n-exempt: served to the crewmate in open_change's and show_merge_card's answers, never shown to a person
+    const words = `${fork} holds ${branch} at ${head}${
       open === undefined
-        ? `${pushed}, so the branch is pushed. ${limit}; your open pull requests on ${project} could not be read`
+        ? `, so the branch is pushed. ${OPEN_PULLS_REFUSAL_WORDS}; your open pull requests on ${project} could not be read`
         : open.length === 0
-          ? `${pushed}, and your sign-in has no open pull requests on ${project}, so neither an unpushed branch nor that project's limit on open pull requests explains the refusal`
-          : `${pushed}, so the branch is pushed. Your sign-in has ${open.length} open pull request${open.length === 1 ? "" : "s"} on ${project}: ${open.map((pull) => `#${pull.number}${pull.draft ? " (draft)" : ""} ${pull.url}`).join(", ")}. ${limit}`;
+          ? `, and your sign-in has no open pull requests on ${project}, so neither an unpushed branch nor that project's limit on open pull requests explains the refusal`
+          : `, so the branch is pushed. Your sign-in's open pull requests on ${project}: ${open.map((pull) => `#${pull.number}${pull.draft ? " (draft)" : ""} ${pull.url}`).join(", ")}. ${OPEN_PULLS_REFUSAL_WORDS}`
+    }`;
     return new ForgeContributionRefused(`${refused.message.replace(/\.$/, "")}. ${words}`, open);
   }
 
