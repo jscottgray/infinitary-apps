@@ -30,7 +30,12 @@ import {
   nextDataCenterPagePath,
   parseDataCenterApiRequest,
 } from "./dataCenterApi";
-import { DataCenterClient, type DataCenterOptions, DataCenterRefusal } from "./dataCenterClient";
+import {
+  DataCenterClient,
+  type DataCenterOptions,
+  type DataCenterPage,
+  DataCenterRefusal,
+} from "./dataCenterClient";
 import {
   type DataCenterCommentJson,
   ownDataCenterComments,
@@ -366,36 +371,55 @@ export class DataCenterForge implements Forge {
   }
 
   private async headOf(repositoryPath: string, branch: string): Promise<string> {
-    let listed: { values: RefJson[]; complete: boolean };
-    try {
-      listed = await this.client.list<RefJson>(
-        `${repositoryPath}/branches?filterText=${encodeURIComponent(branch)}&boostMatches=true`,
-        MAX_BRANCH_PAGES,
-      );
-    } catch (caught) {
-      // The list's 404 is the repository's, never the branch's: the branch is unread.
-      if (!(caught instanceof ForgeError && caught.failure === "not-found")) throw caught;
-      throw new ForgeError(
-        "refused",
-        `${caught.message} The branch list was not read, so whether the branch is pushed is not known.`,
-      );
+    const list = `${repositoryPath}/branches?filterText=${encodeURIComponent(branch)}&boostMatches=true`;
+    // i18n-exempt: served to the crewmate in the tools that read a pushed branch, never shown to a person
+    const unknown = `so whether ${branch} is pushed is not known.`;
+    let start = 0;
+    for (let page = 0; page < MAX_BRANCH_PAGES; page++) {
+      let read: DataCenterPage<RefJson> | null;
+      try {
+        read = await this.read<DataCenterPage<RefJson> | null>(`${list}&start=${start}&limit=100`);
+      } catch (caught) {
+        // The list's 404 is the repository's, never the branch's: the branch is unread.
+        if (!(caught instanceof ForgeError && caught.failure === "not-found")) throw caught;
+        throw new ForgeError(
+          "refused",
+          `${caught.message} The branch list was not read, ${unknown}`,
+        );
+      }
+      if (!Array.isArray(read?.values)) throw unreadableError(this.place, "its branches");
+      // The branch found ends the read: a later page cannot unsay it.
+      const found = read.values.find((ref) => ref.id === `refs/heads/${branch}`);
+      if (found) {
+        const sha = found.latestCommit;
+        if (typeof sha !== "string" || !isFullCommitId(sha))
+          throw new ForgeError(
+            "refused",
+            `${this.place} did not confirm the branch's code version.`,
+          );
+        return sha;
+      }
+      // Only a page Data Center marks last says the branch is not there.
+      if (read.isLastPage === true)
+        throw new ForgeError(
+          "not-found",
+          `The story's branch has not been confirmed on ${this.place}. Push the reviewed version first.`,
+        );
+      if (
+        read.isLastPage !== false ||
+        typeof read.nextPageStart !== "number" ||
+        read.nextPageStart <= start
+      )
+        throw new ForgeError(
+          "refused",
+          `${this.place} named no next page of its branches, ${unknown}`,
+        );
+      start = read.nextPageStart;
     }
-    const found = listed.values.find((ref) => ref.id === `refs/heads/${branch}`);
-    // Only a list read to its last page says the branch is not there.
-    if (!found && !listed.complete)
-      throw new ForgeError(
-        "refused",
-        `${this.place} lists more branches named like ${branch} than the app reads, so whether it is pushed is not known.`,
-      );
-    if (!found)
-      throw new ForgeError(
-        "not-found",
-        `The story's branch has not been confirmed on ${this.place}. Push the reviewed version first.`,
-      );
-    const sha = found.latestCommit;
-    if (typeof sha !== "string" || !isFullCommitId(sha))
-      throw new ForgeError("refused", `${this.place} did not confirm the branch's code version.`);
-    return sha;
+    throw new ForgeError(
+      "refused",
+      `${this.place} lists more branches named like ${branch} than the app reads, ${unknown}`,
+    );
   }
 
   /**

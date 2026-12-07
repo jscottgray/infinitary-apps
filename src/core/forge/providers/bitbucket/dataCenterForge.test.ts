@@ -384,23 +384,40 @@ describe("Bitbucket Data Center pull requests", () => {
       { status: 404 },
     );
 
-  // Only the branch list's last page without the branch says it is not there.
+  const branchReads = (calls: { path: string }[]) =>
+    calls.filter((call) => call.path.startsWith(`${REPO}/branches?`)).length;
+
+  // Only a page Data Center marks last, without the branch, says it is not there.
   it.each([
     {
       reading: "a last page without it",
       pages: [() => Response.json({ values: [otherBranch], isLastPage: true })],
       failure: "not-found",
+      reads: 1,
     },
-    { reading: "no list", pages: [() => Response.json({})], failure: "transient" },
+    { reading: "no list", pages: [() => Response.json({})], failure: "transient", reads: 1 },
     {
       reading: "a branch with no commit",
       pages: [() => Response.json({ values: [branchRef("inf/export", "")], isLastPage: true })],
       failure: "refused",
+      reads: 1,
+    },
+    {
+      reading: "a page with no last-page mark",
+      pages: [() => Response.json({ values: [otherBranch] })],
+      failure: "refused",
+      reads: 1,
+    },
+    {
+      reading: "a next page that does not move on",
+      pages: [() => Response.json({ values: [otherBranch], isLastPage: false, nextPageStart: 0 })],
+      failure: "refused",
+      reads: 1,
     },
     {
       reading: "more pages than the app reads",
       pages: Array.from(
-        { length: 10 },
+        { length: 11 },
         (_, index) => () =>
           Response.json({
             values: [otherBranch],
@@ -409,25 +426,47 @@ describe("Bitbucket Data Center pull requests", () => {
           }),
       ),
       failure: "refused",
+      reads: 10,
     },
-    { reading: "a 404 for its branch list", pages: [noRepository], failure: "refused" },
+    { reading: "a 404 for its branch list", pages: [noRepository], failure: "refused", reads: 1 },
   ])("reads a branch answering $reading as $failure", async (read) => {
-    const { fetcher } = server(
+    const { fetcher, calls } = server(
       Object.fromEntries(read.pages.map((page, index) => [branchPage(index * 100), page])),
     );
     await expect(forgeWith(fetcher).branchHead("inf/export")).rejects.toMatchObject({
       failure: read.failure,
     });
+    expect(branchReads(calls)).toBe(read.reads);
   });
 
-  it("reads a branch its list names on a later page", async () => {
-    const { fetcher } = server({
-      [branchPage(0)]: () =>
-        Response.json({ values: [otherBranch], isLastPage: false, nextPageStart: 100 }),
-      [branchPage(100)]: () =>
-        Response.json({ values: [branchRef("inf/export", HEAD)], isLastPage: true }),
-    });
+  it.each([
+    {
+      where: "on a later page",
+      pages: [
+        () => Response.json({ values: [otherBranch], isLastPage: false, nextPageStart: 100 }),
+        () => Response.json({ values: [branchRef("inf/export", HEAD)], isLastPage: true }),
+      ],
+      reads: 2,
+    },
+    {
+      where: "on its first page with more after it",
+      pages: [
+        () =>
+          Response.json({
+            values: [branchRef("inf/export", HEAD), otherBranch],
+            isLastPage: false,
+            nextPageStart: 100,
+          }),
+        () => Response.json({ message: "Bad Gateway" }, { status: 502 }),
+      ],
+      reads: 1,
+    },
+  ])("reads a branch its list names $where, and no page after it", async (read) => {
+    const { fetcher, calls } = server(
+      Object.fromEntries(read.pages.map((page, index) => [branchPage(index * 100), page])),
+    );
     await expect(forgeWith(fetcher).branchHead("inf/export")).resolves.toBe(HEAD);
+    expect(branchReads(calls)).toBe(read.reads);
   });
 
   it("reads the server's refusal of an older version as nothing merged", async () => {
